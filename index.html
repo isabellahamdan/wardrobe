@@ -1418,7 +1418,13 @@ async function _doCompose(extra,anchorPiece){
     var data=await res.json();
     if(!res.ok)throw new Error(data.error||JSON.stringify(data));
     if(!data.content){console.warn('AI response without content:',data);throw new Error('No content. Server said: '+JSON.stringify(data).slice(0,300));}
-    currentOptions=JSON.parse(data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim()).options||[];
+    var rawText=data.content.map(function(i){return i.text||'';}).join('');
+    console.log('AI raw reply:',rawText);
+    var cleanText=rawText.replace(/```json|```/g,'').trim();
+    var fb1=cleanText.indexOf('{'),lb1=cleanText.lastIndexOf('}');
+    if(fb1>=0&&lb1>fb1)cleanText=cleanText.slice(fb1,lb1+1);
+    try{currentOptions=JSON.parse(cleanText).options||[];}
+    catch(pe){throw new Error('Could not read AI reply ('+pe.message+'). stop_reason='+data.stop_reason+', length='+rawText.length+', start: '+rawText.slice(0,150)+' ... end: '+rawText.slice(-150));}
     // DEBUG: log what AI returned for each piece
     currentOptions.forEach(function(o,oi){(o.pieces||[]).forEach(function(p){console.log('AI option '+oi+' piece:',p.category,'wardrobeId:',p.wardrobeId,'name:',p.name.substring(0,30));});});
     console.log('Total outfits in _lastOutfits:',window._lastOutfits.length,'bottoms:',window._lastOutfits.filter(function(o){return (o.description||'').toLowerCase().indexOf('| bottom |')>=0||(o.description||'').toLowerCase().indexOf('| bottom')>=0;}).length);
