@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;a0,600;0,700;1,400;1,600&display=swap');
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#FFF;--surface:#F5F5F5;--border:#E5E5E5;--text:#000;--text-mid:#444;--text-dim:#999;--burgundy:#6B2D3E}
 body{background:var(--bg);color:var(--text);font-family:'Cormorant Garamond',Georgia,serif;min-height:100vh}
@@ -1417,7 +1417,7 @@ async function _doCompose(extra,anchorPiece){
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-5',max_tokens:2000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();
     if(!res.ok)throw new Error(data.error||JSON.stringify(data));
-    if(!data.content)throw new Error('No content');
+    if(!data.content){console.warn('AI response without content:',data);throw new Error('No content. Server said: '+JSON.stringify(data).slice(0,300));}
     currentOptions=JSON.parse(data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim()).options||[];
     // DEBUG: log what AI returned for each piece
     currentOptions.forEach(function(o,oi){(o.pieces||[]).forEach(function(p){console.log('AI option '+oi+' piece:',p.category,'wardrobeId:',p.wardrobeId,'name:',p.name.substring(0,30));});});
