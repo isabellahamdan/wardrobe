@@ -2227,6 +2227,70 @@ function redoOutfitPieces(outfit){
   return out;
 }
 function redoPieceLabel(pc){return pc.slot+': '+pc.name+(pc.wardrobeId?' [ID:'+pc.wardrobeId+']':'');}
+// Per-slot redo history (Isabella test 2026-12-13: Redo oscillated
+// A->B->A->B because only the immediately rejected outfit was avoided and
+// the model kept picking its top-2 formulas). Every outfit shown for a
+// slot is remembered on the slot entry; a redo must avoid ALL of them.
+var REDO_HISTORY_PROMPT_CAP=6;
+function redoHistoryEntry(outfit,why){
+  var top=(outfit&&outfit.top)||{};
+  var m=/INSPO-\d+/i.exec(String(why||''));
+  return {top:{name:String(top.name||'').trim(),wardrobeId:top.wardrobeId||null},
+    pieces:redoOutfitPieces(outfit).map(redoPieceLabel).join('; '),
+    inspo:m?m[0].toUpperCase():''};
+}
+function redoHistoryFor(entry){
+  if(!entry)return [];
+  if(!Array.isArray(entry._redoHistory))
+    entry._redoHistory=entry.outfit?[redoHistoryEntry(entry.outfit,entry.why)]:[];
+  return entry._redoHistory;
+}
+// Fresh plan: history resets to just the newly generated outfit per slot.
+function seedRedoHistory(entries){
+  (entries||[]).forEach(function(e){if(e)e._redoHistory=e.outfit?[redoHistoryEntry(e.outfit,e.why)]:[];});
+  return entries;
+}
+// Loaded/saved plan: seed only slots that have no history yet.
+function ensureRedoHistory(entries){
+  (entries||[]).forEach(function(e){if(e)redoHistoryFor(e);});
+  return entries;
+}
+function redoHistoryTops(history){
+  return (history||[]).map(function(h){
+    if(!h)return null;
+    if(h.top&&h.top.name)return h.top;
+    if(h.outfit&&h.outfit.top&&h.outfit.top.name)return h.outfit.top;
+    return null;
+  }).filter(Boolean);
+}
+function redoHistorySection(history,anchorPiece){
+  var shown=(history||[]).slice(-REDO_HISTORY_PROMPT_CAP);
+  if(!shown.length)return '';
+  var lines=shown.map(function(h,i){
+    var top=(h&&h.top&&h.top.name)?h.top:((h&&h.outfit&&h.outfit.top)||{});
+    return (i+1)+') '+(h.pieces||('top: '+(top.name||'')))+(h.inspo?' [based on '+h.inspo+']':'');
+  });
+  var usedInspo=[];
+  shown.forEach(function(h){if(h&&h.inspo&&usedInspo.indexOf(h.inspo)<0)usedInspo.push(h.inspo);});
+  return 'ALREADY SHOWN FOR THIS SLOT - she has seen and passed on ALL of these, DO NOT REPEAT any of them (the last one is the outfit she just rejected):\n'
+    +lines.join('\n')+'\n'
+    +'The new top/dress MUST differ from EVERY top/dress above'+(anchorPiece?' (except the anchor piece itself)':'')
+    +' - different piece, different color AND type; cycling back to an earlier look is a failure. '
+    +'VARIETY: change the formula, mood and color family from the looks above (e.g. if she has seen a black dress then a colorful dress, try separates or a different color family next; if she has seen separates, try a dress). '
+    +'Scan the WHOLE wardrobe list for a fresh option, not just the obvious favorites. '
+    +(usedInspo.length?'Rotate the inspiration basis: avoid '+usedInspo.join(', ')+' for this slot if another saved inspiration fits; name the one you use in why. ':'')
+    +'If the archive truly has no other suitable top/dress for this slot, pick the closest different formula you can and say plainly in wardrobeGap that the archive options for this slot are exhausted - never silently repeat an earlier look.\n';
+}
+// A history repeat is hard unless the AI honestly reports exhaustion in
+// wardrobeGap/why after the corrective retry (then it is shown, labelled).
+function redoHardViolations(violations,candidate){
+  var exhausted=/exhaust|no (other|alternative|suitable)|run out|nothing else/i
+    .test(String((candidate&&candidate.wardrobeGap)||'')+' '+String((candidate&&candidate.why)||''));
+  return (violations||[]).filter(function(v){
+    if(v.code==='history-repeat')return !exhausted;
+    return v.code==='same-as-rejected'||v.code==='repeated-top'||v.code==='invented-id';
+  });
+}
 // Redo is ONE outfit: generous token budget (within the 6000 api/chat.js cap)
 // so a reasoning preamble can never starve the JSON, but a trimmed prompt
 // (12 inspirations, capped feedback) and JSON-only compact output so it
@@ -2262,6 +2326,7 @@ function buildRedoPrompt(opts){
     +(o.notes?'HER NOTES: '+o.notes+'\n':'')
     +(o.anchorPiece?'MUST START FROM THIS PIECE: "'+o.anchorPiece+'" - keep that exact piece, change everything else around it.\n':'')
     +'REJECTED OUTFIT - she did not like this, AVOID these pieces and this formula: '+rejected+'. The top/dress MUST be a different piece (different color AND type) from the rejected one'+(o.anchorPiece?' unless it is the anchor piece above':'')+'; prefer different bottom and shoes too, reusing a packed bottom/shoe only if the archive offers no good alternative (say so in wardrobeGap).\n'
+    +redoHistorySection(o.history,o.anchorPiece)
     +'TOPS ALREADY USED IN OTHER SLOTS - never repeat: '+((o.usedTops||[]).join(', ')||'none')+'\n'
     +'CAPSULE PIECES ALREADY PACKED (bottoms/shoes/outerwear may repeat): '+((o.capsulePieces||[]).join(', ')||'none')+'\n'
     +archiveRule+'\nWARDROBE:\n'+(o.piecesList||'None catalogued yet')
@@ -2292,6 +2357,15 @@ function redoCandidateViolations(candidate,opts){
   var sameTop=(candTop.wardrobeId&&rejTop.wardrobeId&&String(candTop.wardrobeId)===String(rejTop.wardrobeId))
     ||(candTop.name&&rejTop.name&&candTop.name.toLowerCase().trim()===String(rejTop.name).toLowerCase().trim());
   if(sameTop&&!o.anchorPiece)violations.push({code:'same-as-rejected',message:'You returned the same top/dress she rejected ('+candTop.name+'). Choose a genuinely different top/dress, different color AND type.'});
+  if(!o.anchorPiece){
+    redoHistoryTops(o.history).slice(-REDO_HISTORY_PROMPT_CAP).forEach(function(hTop){
+      var cand={category:'Top',name:candTop.name||'',wardrobeId:candTop.wardrobeId||null};
+      var hist={category:'Top',name:hTop.name||'',wardrobeId:hTop.wardrobeId||null};
+      var isRejectedTop=rejTop.name&&String(hTop.name).toLowerCase().trim()===String(rejTop.name).toLowerCase().trim();
+      if(!isRejectedTop&&candTop.name&&stylePiecesNearIdentical(cand,hist))
+        violations.push({code:'history-repeat',message:'Top/dress "'+candTop.name+'" was already shown for this slot earlier ("'+hTop.name+'") and she passed on it. Do not cycle back: choose a top/dress different from EVERY look already shown for this slot, different color AND type, different formula/mood/color family. Scan the whole wardrobe list, not just favorites. Only if the archive truly has no other suitable top/dress, say so plainly in wardrobeGap (archive options exhausted) instead of silently repeating.'});
+    });
+  }
   (o.usedTops||[]).forEach(function(t){
     if(candTop.name&&String(t).toLowerCase().trim()===candTop.name.toLowerCase().trim()&&!o.anchorPiece)
       violations.push({code:'repeated-top',message:'Top "'+candTop.name+'" is already used in another slot. Tops are unique; pick a different top.'});
@@ -2346,7 +2420,10 @@ async function fetchRedoCandidate(fetchFn,prompt,opts){
 function applyRedoResult(entries,index,candidate){
   if(!entries||!entries[index])throw new Error('That outfit slot no longer exists.');
   var before=entries[index];
-  entries[index]=Object.assign({},before,{outfit:candidate.outfit,why:candidate.why||before.why||'',stylistNote:candidate.stylistNote||'',wardrobeGap:candidate.wardrobeGap||''});
+  var history=redoHistoryFor(before).slice();
+  history.push(redoHistoryEntry(candidate.outfit,candidate.why));
+  if(history.length>12)history=history.slice(-12);
+  entries[index]=Object.assign({},before,{outfit:candidate.outfit,why:candidate.why||before.why||'',stylistNote:candidate.stylistNote||'',wardrobeGap:candidate.wardrobeGap||'',_redoHistory:history});
   return entries[index];
 }
 // REDO-END
@@ -3715,6 +3792,7 @@ async function planTravel(){
       }
     }catch(ve){console.warn('Travel parity validation skipped',ve);}
     window._travelFeedbackContext={destination:destination,weather:weather,tripDays:tripDays,travelType:travelType,travelLuggage:travelLuggage,extra:extra,archiveOnly:travelArchiveOnly,inspoContext:inspoOutfitContext};
+    seedRedoHistory(result.outfits);
     window._lastTravelResult=result;
     window._lastTravelPieces=relevantPieces;
     renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather);
@@ -3920,14 +3998,14 @@ async function regenerateTravelDay(dayIdx){
     var archiveOnly=ctx.archiveOnly!==undefined?ctx.archiveOnly:travelArchiveOnly;
     var redoOpts={
       kind:kind,label:day.day,occasion:day.occasion,weather:weatherText,
-      notes:ctx.extra||'',rejectedOutfit:day.outfit,usedTops:usedTops,
+      notes:ctx.extra||'',rejectedOutfit:day.outfit,history:redoHistoryFor(day),usedTops:usedTops,
       capsulePieces:capsulePieces,piecesList:piecesList,feedbackSection:fbSection,
       archiveOnly:archiveOnly,inspoContext:ctx.inspoContext||''
     };
     var prompt=buildRedoPrompt(redoOpts);
     var outcome=await fetchRedoCandidate(fetch,prompt,{
       promptOpts:redoOpts,
-      rejectedOutfit:day.outfit,usedTops:usedTops,validIds:pieces.length?validIds:null,
+      rejectedOutfit:day.outfit,history:redoOpts.history,usedTops:usedTops,validIds:pieces.length?validIds:null,
       parityEntries:function(candidate){
         return result.outfits.map(function(d,i){
           var isTarget=i===dayIdx;
@@ -3940,7 +4018,7 @@ async function regenerateTravelDay(dayIdx){
     });
     var candidate=outcome.candidate;
     if(outcome.violations.length){
-      var hard=outcome.violations.filter(function(v){return v.code==='same-as-rejected'||v.code==='repeated-top'||v.code==='invented-id';});
+      var hard=redoHardViolations(outcome.violations,candidate);
       if(hard.length)throw new Error('The AI kept returning an outfit that breaks the rules ('+hard[0].message+')');
       var entries=result.outfits.map(function(d,i){
         var isTarget=i===dayIdx;
@@ -4008,6 +4086,7 @@ function loadSavedTrip(id){
     var saved=JSON.parse(localStorage.getItem('wb_savedTrips')||'[]');
     var trip=saved.find(function(t){return t.id===id;});
     if(!trip)return;
+    ensureRedoHistory(trip.result&&trip.result.outfits);
     window._lastTravelResult=trip.result;
     window._travelFeedbackContext=trip.ctx;
     var ctx=trip.ctx||{};
@@ -4239,6 +4318,7 @@ async function composePlanAhead(){
         }
       }
     }catch(ve2){console.warn('Plan parity validation skipped',ve2);}
+    seedRedoHistory(result.events);
     window._lastPlanResult=result;window._lastPlanEvents=planEvents.slice();window._lastPlanArchiveOnly=planArchiveOnly;window._lastPlanInspoContext=inspoOutfitContext;
     // Batch-load images
     var neededIds=[];
@@ -4398,7 +4478,7 @@ async function regeneratePlanEvent(evIdx){
     var redoOpts={
       kind:kind,label:ev.dayLabel,occasion:ev.occasion||planEv.occasion,
       weather:planEv.weather||'Mild',notes:planEv.note||'',anchorPiece:planEv.anchorPiece||'',
-      rejectedOutfit:ev.outfit,usedTops:usedTops,capsulePieces:capsulePieces,
+      rejectedOutfit:ev.outfit,history:redoHistoryFor(ev),usedTops:usedTops,capsulePieces:capsulePieces,
       piecesList:piecesList,feedbackSection:fbSection,archiveOnly:archiveOnly,
       inspoContext:window._lastPlanInspoContext||''
     };
@@ -4415,12 +4495,12 @@ async function regeneratePlanEvent(evIdx){
     };
     var outcome=await fetchRedoCandidate(fetch,prompt,{
       promptOpts:redoOpts,
-      rejectedOutfit:ev.outfit,usedTops:usedTops,anchorPiece:planEv.anchorPiece||'',
+      rejectedOutfit:ev.outfit,history:redoOpts.history,usedTops:usedTops,anchorPiece:planEv.anchorPiece||'',
       validIds:pieces.length?validIds:null,parityEntries:planEntriesFor
     });
     var candidate=outcome.candidate;
     if(outcome.violations.length){
-      var hard=outcome.violations.filter(function(v){return v.code==='same-as-rejected'||v.code==='repeated-top'||v.code==='invented-id';});
+      var hard=redoHardViolations(outcome.violations,candidate);
       if(hard.length)throw new Error('The AI kept returning an outfit that breaks the rules ('+hard[0].message+')');
       var repaired=repairParityEntries(planEntriesFor(candidate))[evIdx];
       candidate={outfit:repaired.outfit,why:candidate.why,stylistNote:candidate.stylistNote,wardrobeGap:repaired.wardrobeGap};

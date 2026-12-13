@@ -345,3 +345,142 @@ test('handlers pass promptOpts so compact recovery can rebuild trimmed', () => {
   assert.match(html, /promptOpts:redoOpts,\n      rejectedOutfit:ev\.outfit/);
   assert.match(html, /max_tokens:compact\?REDO_COMPACT_MAX_TOKENS:REDO_MAX_TOKENS/);
 });
+
+const { redoHistoryFor, seedRedoHistory, ensureRedoHistory, redoHardViolations,
+  redoCandidateViolations, redoHistoryEntry } = ctx;
+
+test('redo prompt lists ALL previously shown looks, variety + inspo rotation', () => {
+  const history = [
+    redoHistoryEntry(outfit({ name: 'Black satin slip midi dress', wardrobeId: 'd-a' },
+      { name: '', wardrobeId: null }, { name: 'Black strappy sandals', wardrobeId: 's-a' }),
+      'Based on your saved inspiration INSPO-5: all-black minimalism.'),
+    redoHistoryEntry(outfit({ name: 'Red floral wrap dress', wardrobeId: 'd-b' },
+      { name: '', wardrobeId: null }, { name: 'Gold heeled sandals', wardrobeId: 's-b' }),
+      'Based on your saved inspiration INSPO-2: red dress formula.'),
+  ];
+  const prompt = buildRedoPrompt({
+    kind: 'evening', label: 'Day 1 - Evening', occasion: 'Evening dinner', weather: 'Warm',
+    rejectedOutfit: outfit({ name: 'Red floral wrap dress', wardrobeId: 'd-b' },
+      { name: '', wardrobeId: null }, { name: 'Gold heeled sandals', wardrobeId: 's-b' }),
+    history, usedTops: [], capsulePieces: [],
+    piecesList: '[ID:t-c] [TOP] Emerald satin camisole', archiveOnly: true,
+  });
+  assert.match(prompt, /ALREADY SHOWN FOR THIS SLOT/);
+  assert.match(prompt, /Black satin slip midi dress/);
+  assert.match(prompt, /Red floral wrap dress/);
+  assert.match(prompt, /DO NOT REPEAT any of them/);
+  assert.match(prompt, /cycling back to an earlier look is a failure/);
+  assert.match(prompt, /VARIETY: change the formula, mood and color family/);
+  assert.match(prompt, /Scan the WHOLE wardrobe list/);
+  assert.match(prompt, /Rotate the inspiration basis: avoid INSPO-5, INSPO-2/);
+  assert.match(prompt, /archive options for this slot are exhausted/);
+});
+
+test('A->B->redo: returning A is a history-repeat and triggers corrective retry to C', async () => {
+  const lookA = outfit({ name: 'Black satin slip midi dress', wardrobeId: 'd-a' },
+    { name: '', wardrobeId: null }, { name: 'Black strappy sandals', wardrobeId: 's-a' });
+  const lookB = outfit({ name: 'Red floral wrap dress', wardrobeId: 'd-b' },
+    { name: '', wardrobeId: null }, { name: 'Gold heeled sandals', wardrobeId: 's-b' });
+  const history = [redoHistoryEntry(lookA, 'why A'), redoHistoryEntry(lookB, 'why B')];
+  // Validator alone flags A (and a near-identical black slip dress).
+  const v = redoCandidateViolations(
+    { outfit: lookA, why: 'again', wardrobeGap: '' },
+    { rejectedOutfit: lookB, history, usedTops: [] });
+  assert.ok(v.some(x => x.code === 'history-repeat'));
+  const vNear = redoCandidateViolations(
+    { outfit: outfit({ name: 'Black satin slip dress', wardrobeId: 'd-other' },
+      { name: '', wardrobeId: null }, { name: 'Black heels', wardrobeId: 's9' }), why: '', wardrobeGap: '' },
+    { rejectedOutfit: lookB, history, usedTops: [] });
+  assert.ok(vNear.some(x => x.code === 'history-repeat'), 'same color+type counts as repeat');
+  // Full fetch: model cycles back to A, corrective retry must avoid A and B, lands C.
+  const replies = [
+    { outfit: lookA, why: 'back to A', stylistNote: '', wardrobeGap: '' },
+    { outfit: outfit({ name: 'Emerald satin camisole', wardrobeId: 't-c' },
+        { name: 'Cream tailored trousers', wardrobeId: 'b-c' },
+        { name: 'Gold heeled sandals', wardrobeId: 's-b' }),
+      why: 'Separates this time, emerald for dinner.', stylistNote: '', wardrobeGap: '' },
+  ];
+  const prompts = [];
+  const mockFetch = async (url, opts) => {
+    prompts.push(JSON.parse(opts.body).messages[0].content);
+    return aiReply(replies[prompts.length - 1]);
+  };
+  const redoOpts = {
+    kind: 'evening', label: 'Day 1 - Evening', occasion: 'Evening dinner', weather: 'Warm',
+    rejectedOutfit: lookB, history, usedTops: [], capsulePieces: [],
+    piecesList: '[ID:t-c] [TOP] Emerald satin camisole', archiveOnly: true,
+  };
+  const { candidate, violations } = await fetchRedoCandidate(mockFetch, buildRedoPrompt(redoOpts), {
+    promptOpts: redoOpts, rejectedOutfit: lookB, history, usedTops: [],
+    validIds: { 'd-a': true, 'd-b': true, 't-c': true, 'b-c': true, 's-a': true, 's-b': true },
+  });
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /already shown for this slot earlier/);
+  assert.match(prompts[1], /Black satin slip midi dress/);
+  assert.equal(candidate.outfit.top.name, 'Emerald satin camisole');
+  assert.equal(violations.length, 0);
+});
+
+test('history accumulates per slot across redos; fresh plan resets it', () => {
+  const entries = [
+    { day: 'Day 1 - Day', occasion: 'Work', why: 'day', outfit: outfit(
+      { name: 'White cotton shirt', wardrobeId: 't-day' }, { name: 'Navy trousers', wardrobeId: 'b1' },
+      { name: 'Black loafers', wardrobeId: 's1' }) },
+    { day: 'Day 1 - Evening', occasion: 'Evening dinner', why: 'Based on INSPO-5', outfit: outfit(
+      { name: 'Black satin slip midi dress', wardrobeId: 'd-a' }, { name: '', wardrobeId: null },
+      { name: 'Black strappy sandals', wardrobeId: 's-a' }) },
+  ];
+  seedRedoHistory(entries);
+  assert.equal(redoHistoryFor(entries[1]).length, 1);
+  assert.equal(redoHistoryFor(entries[1])[0].inspo, 'INSPO-5');
+  applyRedoResult(entries, 1, { outfit: outfit(
+    { name: 'Red floral wrap dress', wardrobeId: 'd-b' }, { name: '', wardrobeId: null },
+    { name: 'Gold heeled sandals', wardrobeId: 's-b' }), why: 'why B', stylistNote: '', wardrobeGap: '' });
+  applyRedoResult(entries, 1, { outfit: outfit(
+    { name: 'Emerald satin camisole', wardrobeId: 't-c' }, { name: 'Cream trousers', wardrobeId: 'b-c' },
+    { name: 'Gold heeled sandals', wardrobeId: 's-b' }), why: 'why C', stylistNote: '', wardrobeGap: '' });
+  const tops = redoHistoryFor(entries[1]).map(h => h.top.name);
+  assert.deepEqual([...tops], ['Black satin slip midi dress', 'Red floral wrap dress', 'Emerald satin camisole']);
+  assert.equal(redoHistoryFor(entries[0]).length, 1); // other slot untouched
+  // Fresh plan generation reseeds: history back to just the new outfit.
+  seedRedoHistory(entries);
+  assert.deepEqual([...redoHistoryFor(entries[1]).map(h => h.top.name)], ['Emerald satin camisole']);
+  // ensure (saved-trip load) does not wipe existing history.
+  applyRedoResult(entries, 1, { outfit: outfit(
+    { name: 'Navy silk blouse', wardrobeId: 't-d' }, { name: 'Cream trousers', wardrobeId: 'b-c' },
+    { name: 'Gold heeled sandals', wardrobeId: 's-b' }), why: 'why D', stylistNote: '', wardrobeGap: '' });
+  ensureRedoHistory(entries);
+  assert.equal(redoHistoryFor(entries[1]).length, 2);
+});
+
+test('history prompt capped at last 6; exhausted archive is labelled, not hard', () => {
+  const history = Array.from({ length: 9 }, (_, i) => redoHistoryEntry(
+    outfit({ name: 'Dress number ' + i, wardrobeId: 'd' + i },
+      { name: '', wardrobeId: null }, { name: 'Sandals ' + i, wardrobeId: 's' + i }), 'why ' + i));
+  const prompt = buildRedoPrompt({
+    kind: 'evening', label: 'Day 1 - Evening', occasion: 'Evening dinner', weather: 'Warm',
+    rejectedOutfit: outfit({ name: 'Dress number 8', wardrobeId: 'd8' },
+      { name: '', wardrobeId: null }, { name: 'Sandals 8', wardrobeId: 's8' }),
+    history, usedTops: [], capsulePieces: [], piecesList: 'x', archiveOnly: true,
+  });
+  assert.doesNotMatch(prompt, /Dress number 0/);
+  assert.doesNotMatch(prompt, /Dress number 2/);
+  assert.match(prompt, /Dress number 3/);
+  assert.match(prompt, /Dress number 8/);
+  const repeat = [{ code: 'history-repeat', message: 'repeat' }];
+  assert.equal(redoHardViolations(repeat, { wardrobeGap: '', why: '' }).length, 1);
+  assert.equal(redoHardViolations(repeat,
+    { wardrobeGap: 'Archive options for this slot are exhausted.', why: '' }).length, 0);
+  assert.equal(redoHardViolations([{ code: 'invented-id', message: 'x' }],
+    { wardrobeGap: 'exhausted', why: '' }).length, 1);
+});
+
+test('handlers pass slot history and fresh plans reset it', () => {
+  assert.match(html, /history:redoHistoryFor\(day\)/);
+  assert.match(html, /history:redoHistoryFor\(ev\)/);
+  assert.match(html, /history:redoOpts\.history/);
+  assert.match(html, /seedRedoHistory\(result\.outfits\)/);
+  assert.match(html, /seedRedoHistory\(result\.events\)/);
+  assert.match(html, /ensureRedoHistory\(trip\.result&&trip\.result\.outfits\)/);
+  assert.match(html, /redoHardViolations\(outcome\.violations,candidate\)/);
+});
