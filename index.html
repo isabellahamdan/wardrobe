@@ -952,7 +952,9 @@ var voiceModeTranscript='',voiceInterpretation=null;
 // iOS only allows ONE SpeechRecognition at a time.
 // Always call killAllMics() before starting any new recognition.
 var _activeMicInstance=null;
+var _micSession=0;
 function killAllMics(){
+  _micSession++;
   if(_activeMicInstance){try{_activeMicInstance.abort();}catch(e){}try{_activeMicInstance.stop();}catch(e){}}_activeMicInstance=null;
   if(voiceRecognition){try{voiceRecognition.abort();}catch(e){}try{voiceRecognition.stop();}catch(e){}voiceRecognition=null;}
   if(feedbackMicRecognition){try{feedbackMicRecognition.abort();}catch(e){}try{feedbackMicRecognition.stop();}catch(e){}feedbackMicRecognition=null;}
@@ -981,39 +983,62 @@ function getSpeechRecognition(){return window.SpeechRecognition||window.webkitSp
 function toggleMicForTextarea(textareaId,btnId,statusId){
   if(voiceRecognitionActive&&activeMicBtnId===btnId){stopMicForTextarea();return;}
   killAllMics();
+  var mySession=_micSession;
   var SpeechRec=getSpeechRecognition();
   if(!SpeechRec){var s=document.getElementById(statusId);if(s)s.textContent='Voice not supported on this browser.';return;}
   activeMicBtnId=btnId;activeMicTextareaId=textareaId;activeMicStatusId=statusId;voiceRecognitionActive=true;
   var btn=document.getElementById(btnId);var statusEl=document.getElementById(statusId);
   if(btn)btn.classList.add('recording');
   if(statusEl)statusEl.textContent='Listening... tap mic again to stop.';
-  var accumulated='';
+  var accumulated='';var lastInterim='';var restartTimer=null;var cur=null;
+  function alive(){return voiceRecognitionActive&&mySession===_micSession;}
+  function showText(extra){var ta=document.getElementById(textareaId);if(ta)ta.value=(accumulated+(extra||'')).trim();}
+  function scheduleRestart(ms){
+    if(!alive())return;
+    if(restartTimer)clearTimeout(restartTimer);
+    restartTimer=setTimeout(function(){restartTimer=null;doStart();},ms);
+  }
+  function commitInterim(){if(lastInterim){accumulated+=lastInterim+' ';lastInterim='';showText('');}}
   function doStart(){
-    if(!voiceRecognitionActive)return;
+    if(!alive())return;
+    if(cur){try{cur.abort();}catch(e){}cur=null;}
     var rec=new SpeechRec();
-    voiceRecognition=rec;_activeMicInstance=rec;
+    cur=rec;voiceRecognition=rec;_activeMicInstance=rec;
+    var started=false;
     rec.continuous=false;rec.interimResults=true;rec.lang='en-US';
+    rec.onstart=function(){started=true;if(alive()&&statusEl)statusEl.textContent='Listening... tap mic again to stop.';};
     rec.onresult=function(event){
+      if(rec!==cur)return;
+      started=true;
       var interim='';
       for(var i=event.resultIndex;i<event.results.length;i++){
-        if(event.results[i].isFinal)accumulated+=event.results[i][0].transcript+' ';
+        if(event.results[i].isFinal){accumulated+=event.results[i][0].transcript+' ';lastInterim='';}
         else interim+=event.results[i][0].transcript;
       }
-      var ta=document.getElementById(textareaId);if(ta)ta.value=(accumulated+(interim||'')).trim();
+      lastInterim=interim;
+      showText(interim);
       if(statusEl)statusEl.textContent='Listening... '+((accumulated+interim).length)+' chars';
     };
     rec.onerror=function(e){
-      if(e.error==='aborted'||e.error==='no-speech'){if(voiceRecognitionActive)setTimeout(doStart,300);return;}
-      if(e.error==='audio-capture'&&voiceRecognitionActive){setTimeout(doStart,800);return;}
+      if(rec!==cur)return;
+      if(e.error==='aborted'||e.error==='no-speech'){return;}
+      if(e.error==='audio-capture'){scheduleRestart(800);return;}
       if(statusEl)statusEl.textContent='Mic error: '+e.error;
       stopMicForTextarea();
     };
-    rec.onend=function(){if(voiceRecognitionActive)setTimeout(doStart,300);};
-    try{rec.start();}catch(ex){if(voiceRecognitionActive)setTimeout(doStart,500);}
+    rec.onend=function(){
+      if(rec!==cur)return;
+      commitInterim();
+      scheduleRestart(400);
+    };
+    try{rec.start();}catch(ex){scheduleRestart(700);return;}
+    // watchdog: if this session never really starts, restart it
+    setTimeout(function(){if(alive()&&rec===cur&&!started){console.warn('Mic session did not start, restarting');scheduleRestart(300);}},3000);
   }
   setTimeout(doStart,400);
 }
 function stopMicForTextarea(){
+  _micSession++;
   voiceRecognitionActive=false;
   if(voiceRecognition){try{voiceRecognition.stop();}catch(e){}voiceRecognition=null;}
   if(activeMicBtnId){var btn=document.getElementById(activeMicBtnId);if(btn)btn.classList.remove('recording');}
@@ -1064,39 +1089,61 @@ function toggleMicForSearch(inputId,btnId,onResultFn){
 function toggleMicForFeedback(textareaId,btnId,statusId){
   if(feedbackMicActive&&activeFbBtnId===btnId){stopMicForFeedback();return;}
   killAllMics();
+  var mySession=_micSession;
   var SpeechRec=getSpeechRecognition();
   if(!SpeechRec){var s=document.getElementById(statusId);if(s)s.textContent='Voice not supported on this browser.';return;}
   activeFbBtnId=btnId;activeFbTextareaId=textareaId;activeFbStatusId=statusId;feedbackMicActive=true;
   var btn=document.getElementById(btnId);var statusEl=document.getElementById(statusId);
   if(btn){btn.classList.add('recording');btn.textContent='\u23F9';}
   if(statusEl)statusEl.textContent='Listening - speak freely...';
-  var accumulated='';
+  var accumulated='';var lastInterim='';var restartTimer=null;var cur=null;
+  function alive(){return feedbackMicActive&&mySession===_micSession;}
+  function showText(extra){var ta=document.getElementById(textareaId);if(ta)ta.value=(accumulated+(extra||'')).trim();}
+  function scheduleRestart(ms){
+    if(!alive())return;
+    if(restartTimer)clearTimeout(restartTimer);
+    restartTimer=setTimeout(function(){restartTimer=null;doStartFb();},ms);
+  }
+  function commitInterim(){if(lastInterim){accumulated+=lastInterim+' ';lastInterim='';showText('');}}
   function doStartFb(){
-    if(!feedbackMicActive)return;
+    if(!alive())return;
+    if(cur){try{cur.abort();}catch(e){}cur=null;}
     var rec=new SpeechRec();
-    feedbackMicRecognition=rec;_activeMicInstance=rec;
+    cur=rec;feedbackMicRecognition=rec;_activeMicInstance=rec;
+    var started=false;
     rec.continuous=false;rec.interimResults=true;rec.lang='en-US';
+    rec.onstart=function(){started=true;};
     rec.onresult=function(event){
+      if(rec!==cur)return;
+      started=true;
       var interim='';
       for(var i=event.resultIndex;i<event.results.length;i++){
-        if(event.results[i].isFinal)accumulated+=event.results[i][0].transcript+' ';
+        if(event.results[i].isFinal){accumulated+=event.results[i][0].transcript+' ';lastInterim='';}
         else interim+=event.results[i][0].transcript;
       }
-      var ta=document.getElementById(textareaId);if(ta)ta.value=(accumulated+(interim||'')).trim();
+      lastInterim=interim;
+      showText(interim);
       if(statusEl)statusEl.textContent='Listening... tap mic to stop';
     };
     rec.onerror=function(e){
-      if(e.error==='aborted'||e.error==='no-speech'){if(feedbackMicActive)setTimeout(doStartFb,300);return;}
-      if(e.error==='audio-capture'&&feedbackMicActive){setTimeout(doStartFb,800);return;}
+      if(rec!==cur)return;
+      if(e.error==='aborted'||e.error==='no-speech'){return;}
+      if(e.error==='audio-capture'){scheduleRestart(800);return;}
       if(statusEl)statusEl.textContent='Mic error: '+e.error;
       stopMicForFeedback();
     };
-    rec.onend=function(){if(feedbackMicActive)setTimeout(doStartFb,300);};
-    try{rec.start();}catch(ex){if(feedbackMicActive)setTimeout(doStartFb,500);}
+    rec.onend=function(){
+      if(rec!==cur)return;
+      commitInterim();
+      scheduleRestart(400);
+    };
+    try{rec.start();}catch(ex){scheduleRestart(700);return;}
+    setTimeout(function(){if(alive()&&rec===cur&&!started){console.warn('Mic session did not start, restarting');scheduleRestart(300);}},3000);
   }
   setTimeout(doStartFb,400);
 }
 function stopMicForFeedback(){
+  _micSession++;
   feedbackMicActive=false;
   if(feedbackMicRecognition){try{feedbackMicRecognition.stop();}catch(e){}feedbackMicRecognition=null;}
   if(activeFbBtnId){var btn=document.getElementById(activeFbBtnId);if(btn){btn.classList.remove('recording');btn.textContent='\uD83C\uDF99';}}
@@ -1369,19 +1416,19 @@ async function _doCompose(extra,anchorPiece){
   window._lastOutfits=outfits;
   var pieces=outfits.filter(function(o){return o.photo_type==='Individual Piece';});
   var looks=outfits.filter(function(o){return o.photo_type!=='Individual Piece';});
-  var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(40);
+  var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(80);
   var inspoAll=inspoResp.data||[];
   var regularInspo=inspoAll.filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'));});
   var influencerInspo=inspoAll.filter(function(i){return (i.text_content||'').startsWith('INFLUENCER:');});
   var influencerContext=influencerInspo.length>0?'\n\nSTYLE ICONS:\n'+influencerInspo.map(function(i){var p=(i.text_content||'').replace('INFLUENCER:','').split(' | ');return p[0]+(p[1]?' - '+p[1]:'');}).join('\n'):'';
   var textInspo=regularInspo.filter(function(i){return i.type==='text'||!i.type;});
-  var tipsList=textInspo.map(function(i){var lines=(i.text_content||'').split('\n').filter(function(l){return !l.startsWith('http');});return '- '+(i.ai_summary||(lines.join(' ').trim()));}).filter(Boolean).slice(0,20).join('\n');
+  var tipsList=textInspo.map(function(i){var lines=(i.text_content||'').split('\n').filter(function(l){return !l.startsWith('http');});return '- '+(i.ai_summary||(lines.join(' ').trim()));}).filter(Boolean).slice(0,40).join('\n');
   var inspoContext=(tipsList?'\n\nSTYLE RULES & TIPS (MANDATORY):\n'+tipsList:'')+influencerContext;
-  var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather,created_at').order('created_at',{ascending:false}).limit(80);
+  var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather,created_at').order('created_at',{ascending:false}).limit(120);
   var fbData=fbResp.data||[];
   var liked=fbData.filter(function(f){return f.feedback==='like';});
   var noted=fbData.filter(function(f){return f.feedback==='dislike'||f.feedback==='note';});
-  var fbContext=fbData.length>0?'\n\nFEEDBACK & NOTES (learn from ALL of these):\nLIKED: '+liked.slice(0,12).map(function(f){return f.piece_name+(f.occasion?' for '+f.occasion:'');}).join(', ')+'\nNOTES/DISLIKES: '+noted.slice(0,15).map(function(f){return (f.reason||f.piece_name)+(f.weather?' ('+f.weather+')':'');}).join(' | '):'';
+  var fbContext=fbData.length>0?'\n\nPAST FEEDBACK FROM ISABELLA (STANDING INSTRUCTIONS, most recent first. Never repeat a combination she criticised. Lean into what she liked):\nLIKED: '+liked.slice(0,15).map(function(f){return f.piece_name+(f.occasion?' for '+f.occasion:'');}).join(', ')+'\nCORRECTIONS & NOTES:\n'+noted.slice(0,30).map(function(f,ni){return (ni+1)+') '+String(f.reason||f.piece_name).slice(0,400)+(f.weather?' ['+f.weather+']':'');}).join('\n'):'';
   var piecesList=pieces.map(function(o){return '[WARDROBE_ID:'+o.id+'] PIECE | '+o.occasion+'/'+(o.weather||'?')+' | '+(o.description||'item');}).join('\n');
   var looksList=looks.map(function(o){var parsed=null;try{parsed=JSON.parse(o.description);}catch(e){}if(parsed&&parsed.pieces){var vp=parsed.pieces.filter(function(p){return p.description&&p.description.length>3&&p.description!=='only if visible';});return '[WARDROBE_ID:'+o.id+'] FULL LOOK | '+o.occasion+'/'+(o.weather||'?')+'\n'+vp.map(function(p){return '  -> '+p.category+' [WARDROBE_ID:'+o.id+']: '+p.description;}).join('\n');}return '[WARDROBE_ID:'+o.id+'] FULL LOOK | '+o.occasion+'/'+(o.weather||'?')+' | '+(o.description||'outfit');}).join('\n');
   var anchorContext=anchorPiece?'\n\nSTART FROM THIS PIECE: "'+(anchorPiece.description?anchorPiece.description.split(' | ')[0]:'piece')+'" (WARDROBE_ID:'+anchorPiece.id+') - this exact piece MUST appear in BOTH Look 1 AND Look 2. Build two different outfits around the SAME anchor piece — vary everything else (the other pieces, the styling, the vibe) but this piece itself must be present in both options, no exceptions.':'';
@@ -1401,11 +1448,21 @@ async function _doCompose(extra,anchorPiece){
   var bottomsSection=archiveOnlyState&&bottomsList?'\n\nAVAILABLE BOTTOMS — pick exactly one, copy its WARDROBE_ID:\n'+bottomsList:'';
   var bottomIdSchema=archiveOnlyState&&bottomsList?'"wardrobeId":"COPY EXACT WARDROBE_ID FROM AVAILABLE BOTTOMS LIST"':'"wardrobeId":"WARDROBE_ID or null"';
 
+  var isColdWx=/cold|rain|winter/i.test(selectedWeatherStyle||'');
+  var outerwearItems=pieces.filter(function(p){var c=((p.description||'').toLowerCase().split(' | ')[1]||'');return c.indexOf('outerwear')>=0;});
+  var outerwearCount=outerwearItems.length;
+  var outerwearList=outerwearItems.map(function(p){return '  WARDROBE_ID:'+p.id+' - '+(p.description||'').split(' | ')[0];}).join('\n');
+  var outerwearSection=outerwearCount?'\n\nAVAILABLE OUTERWEAR ('+outerwearCount+' pieces) - copy its WARDROBE_ID:\n'+outerwearList:'';
+  var weatherRulesBlock='\n\nWEATHER RULES (non-negotiable):\n';
+  if(isColdWx){weatherRulesBlock+='It is '+selectedWeatherStyle+'. EVERY look MUST include an Outerwear piece (coat, trench, puffer, wool or structured jacket)'+(outerwearCount?' chosen from AVAILABLE OUTERWEAR above.':'.')+' A dress or thin top is never enough on its own: add the outerwear plus a knit layer or tights where needed, and closed shoes or boots. No sandals. If it is raining, prefer a trench or water-resistant coat and shoes that can take rain.';}
+  else if(/mild/i.test(selectedWeatherStyle||'')){weatherRulesBlock+='It is Mild. Include a light layer (blazer, cardigan or light jacket) unless the look is already layered.';}
+  else{weatherRulesBlock+='It is '+(selectedWeatherStyle||'Warm')+'. Breathable fabrics, no heavy layers.';}
+  var outerwearSchema=isColdWx?',{"category":"Outerwear","name":"vivid description","wardrobeId":"'+(outerwearCount?'COPY EXACT WARDROBE_ID FROM AVAILABLE OUTERWEAR LIST':'WARDROBE_ID or null')+'"}':'';
   // Check recently used for variety
   var recentCtx=getRecentlyUsedContext();
   var wornCtx=getWornTopsContext();
   var rule3=anchorPiece?'3) TWO DIFFERENT looks built around the SAME anchor piece — vary the other pieces and styling, but the anchor piece itself appears in both.':'3) TWO VERY DIFFERENT looks — different top, different bottom, different vibe.';
-  var prompt='Style Isabella for: '+selectedOccasion+' / '+selectedWeatherStyle+' weather.\n'+(extra?'HER NOTES: '+extra:'')+'\n\n'+archiveInstruction+anchorContext+'\n\nINDIVIDUAL PIECES ('+pieces.length+'):\n'+(piecesList||'None yet')+'\n\nFULL LOOKS ('+looks.length+'):\n'+(looksList||'None yet')+bottomsSection+inspoContext+fbContext+recentCtx+wornCtx+'\n\nRULES:\n1) Tips are law.\n2) Mine full looks for pieces. Mix pieces from different looks freely.\n'+rule3+'\n4) Omit empty slots.\n5) Archive first. WARDROBE_IDs required for tops and bottoms.\n6) DO NOT suggest any top from the recently used list above.\n7) [DRESS] pieces are complete outfits — category Dress, no separate top/bottom.\n8) Suggest dress-only looks freely.\n\nRespond ONLY in JSON:\n{"options":[{"headline":"3-4 word poetic title","colorStory":"one sentence","pieces":[{"category":"Top","name":"vivid description","note":"optional","wardrobeId":"WARDROBE_ID or null"},{"category":"Bottom","name":"vivid description",'+bottomIdSchema+'}],"stylistNote":"one tip","lip":"lip color","edge":"one elevating detail"},{"headline":"...","colorStory":"...","pieces":[...],"stylistNote":"...","lip":"...","edge":"..."}]}';
+  var prompt='Style Isabella for: '+selectedOccasion+' / '+selectedWeatherStyle+' weather.\n'+(extra?'HER NOTES: '+extra:'')+'\n\n'+archiveInstruction+anchorContext+'\n\nINDIVIDUAL PIECES ('+pieces.length+'):\n'+(piecesList||'None yet')+'\n\nFULL LOOKS ('+looks.length+'):\n'+(looksList||'None yet')+bottomsSection+inspoContext+fbContext+recentCtx+wornCtx+outerwearSection+weatherRulesBlock+'\n\nRULES:\n0) THINK FIRST. Before choosing pieces, fill the "thinking" field: (a) what the weather requires (layers, footwear, fabric), (b) which STYLE RULES & TIPS apply, (c) which PAST FEEDBACK applies, (d) which style icons inspire the look. Then build the looks from that thinking.\n1) Tips are law.\n2) Mine full looks for pieces. Mix pieces from different looks freely.\n'+rule3+'\n4) Omit empty slots.\n5) Archive first. WARDROBE_IDs required for tops and bottoms.\n6) DO NOT suggest any top from the recently used list above.\n7) [DRESS] pieces are complete outfits — category Dress, no separate top/bottom.\n8) Dress looks are welcome, but in Cold/Rain/Winter they still need Outerwear and closed shoes or boots.\n9) WEATHER RULES above are non-negotiable.\n10) PAST FEEDBACK is a standing instruction: never repeat what she criticised (for example a belt that did not match).\n\nRespond ONLY in JSON:\n{"thinking":{"weather":"what the weather requires","layers":"layering plan","tipsUsed":["tips applied"],"feedbackUsed":["past feedback applied"],"inspiration":"which icon or inspiration used"},"options":[{"headline":"3-4 word poetic title","colorStory":"one sentence","pieces":[{"category":"Top","name":"vivid description","note":"optional","wardrobeId":"WARDROBE_ID or null"},{"category":"Bottom","name":"vivid description",'+bottomIdSchema+'}'+outerwearSchema+'],"stylistNote":"one tip","why":"one sentence: the weather decision, one tip applied, one past feedback applied","lip":"lip color","edge":"one elevating detail"},{"headline":"...","colorStory":"...","pieces":[...],"stylistNote":"...","why":"...","lip":"...","edge":"..."}]}';
   try{
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();
@@ -1418,6 +1475,25 @@ async function _doCompose(extra,anchorPiece){
     if(fb1>=0&&lb1>fb1)cleanText=cleanText.slice(fb1,lb1+1);
     try{currentOptions=JSON.parse(cleanText).options||[];}
     catch(pe){throw new Error('Could not read AI reply ('+pe.message+'). stop_reason='+data.stop_reason+', length='+rawText.length+', start: '+rawText.slice(0,150)+' ... end: '+rawText.slice(-150));}
+    var thinkObj=null;try{thinkObj=JSON.parse(cleanText).thinking||null;}catch(e2){}
+    window._lastThinking=thinkObj;console.log('AI thinking:',thinkObj);
+    var lookHasOuterwear=function(o){return (o.pieces||[]).some(function(p){return /outerwear|coat|jacket/i.test(p.category||'')&&p.name&&p.name.trim()&&['none','n/a','skip'].indexOf(p.name.toLowerCase().trim())<0;});};
+    if(isColdWx){
+      var missingOw=[];currentOptions.forEach(function(o,oi){if(!lookHasOuterwear(o))missingOw.push(oi+1);});
+      if(missingOw.length){
+        console.warn('No outerwear in look(s)',missingOw,'- asking the AI again');
+        try{
+          var res2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:cleanText},{role:'user',content:'Look '+missingOw.join(' and ')+' has no Outerwear piece, but the weather is '+selectedWeatherStyle+'. Add one Outerwear piece'+(outerwearCount?' from AVAILABLE OUTERWEAR (copy its WARDROBE_ID)':'')+' that suits the look, keep the rest, and respond ONLY in the same JSON format.'}]})});
+          var d2=await res2.json();
+          if(d2.content){
+            var t2=d2.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
+            var f2=t2.indexOf('{'),l2=t2.lastIndexOf('}');if(f2>=0&&l2>f2)t2=t2.slice(f2,l2+1);
+            var parsed2=JSON.parse(t2);
+            if(parsed2.options&&parsed2.options.length)currentOptions=parsed2.options;
+          }
+        }catch(e3){console.warn('Outerwear retry failed, keeping first answer',e3);}
+      }
+    }
     // DEBUG: log what AI returned for each piece
     currentOptions.forEach(function(o,oi){(o.pieces||[]).forEach(function(p){console.log('AI option '+oi+' piece:',p.category,'wardrobeId:',p.wardrobeId,'name:',p.name.substring(0,30));});});
     console.log('Total outfits in _lastOutfits:',window._lastOutfits.length,'bottoms:',window._lastOutfits.filter(function(o){return (o.description||'').toLowerCase().indexOf('| bottom |')>=0||(o.description||'').toLowerCase().indexOf('| bottom')>=0;}).length);
@@ -1486,7 +1562,7 @@ function renderOption(idx){
     var photoHtml=imgSrc?(isFullLookRef?'<div class="piece-photo" style="position:relative;overflow:hidden;cursor:zoom-in" onclick="openLightbox(\''+imgSrc.replace(/'/g,'&#39;')+'\',\''+safeName+'\')"><img src="'+imgSrc+'" style="width:90px;height:112px;object-fit:cover;object-position:top;display:block;"><div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.72);padding:3px 4px;font-size:8px;letter-spacing:0.08em;color:#fff;text-transform:uppercase;font-weight:700;text-align:center;">'+p.category+' from look</div></div>':'<div class="piece-photo" style="cursor:zoom-in" onclick="openLightbox(\''+imgSrc.replace(/'/g,'&#39;')+'\',\''+safeName+'\')"><img src="'+imgSrc+'" style="width:90px;height:112px;object-fit:cover;object-position:top;display:block;"></div>'):'<div class="piece-photo-placeholder"><div class="piece-photo-placeholder-text">Not in archive</div></div>';
     return '<div class="piece-card" id="card-'+safeId+'">'+photoHtml+'<div class="piece-content"><div class="piece-category">'+p.category+(matched?'<span style="font-size:9px;letter-spacing:0.12em;color:#4a7a5a;margin-left:6px;font-weight:700">&#10003; yours</span>':'')+'</div><div class="piece-name">'+p.name+'</div>'+(p.note?'<div class="piece-note">'+p.note+'</div>':'')+'<div class="piece-feedback"><button class="fb-btn" id="fb-'+safeId+'" onclick="showPieceFeedback(\''+safeId+'\',\''+safeName+'\')" style="font-size:11px;letter-spacing:0.2em;padding:6px 12px;">Feedback</button></div><div id="reason-box-'+safeId+'" style="display:none;margin-top:10px"><input type="text" id="reason-input-'+safeId+'" placeholder="Note on this piece in context of the look..." style="width:100%;border:none;border-bottom:1px solid #000;padding:8px 0;font-size:15px;font-family:inherit;color:#000;background:transparent;"><div style="display:flex;gap:8px;margin-top:8px"><button onclick="savePieceFeedback(\''+safeId+'\',\''+safeName+'\')" style="flex:1;padding:10px;background:#000;color:#fff;border:none;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;font-family:inherit;cursor:pointer;">Save</button><button onclick="hidePieceFeedback(\''+safeId+'\')" style="padding:10px 16px;background:transparent;border:1px solid #e0e0e0;font-size:12px;font-family:inherit;cursor:pointer;">Cancel</button></div></div></div></div>';
   }).join('')||'';
-  el.innerHTML=heroHtml+piecesHtml+'<div class="stylist-box"><div style="font-size:16px;color:#444;font-style:italic">'+(opt.stylistNote||'')+'</div><div class="notes-grid"><div><div class="notes-key">Lip</div><div class="notes-val">'+(opt.lip||'')+'</div></div><div><div class="notes-key">Edge</div><div class="notes-val">'+(opt.edge||'')+'</div></div></div></div>';
+  el.innerHTML=heroHtml+piecesHtml+'<div class="stylist-box"><div style="font-size:16px;color:#444;font-style:italic">'+(opt.stylistNote||'')+'</div>'+(opt.why?'<div style="font-size:13px;color:#4a7a5a;line-height:1.5;margin-top:8px"><strong>Why:</strong> '+opt.why+'</div>':'')+'<div class="notes-grid"><div><div class="notes-key">Lip</div><div class="notes-val">'+(opt.lip||'')+'</div></div><div><div class="notes-key">Edge</div><div class="notes-val">'+(opt.edge||'')+'</div></div></div></div>';
 }
 
 function showPieceFeedback(safeId,pieceName){
