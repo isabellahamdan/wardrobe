@@ -114,13 +114,10 @@ test('Style Me prompt: weather rules, outerwear list, thinking, Why, feedback ca
 });
 
 test('outerwear safety-net check detects missing coat', () => {
-  const line = html.split('\n').find((l) => l.includes('var lookHasOuterwear=function'));
-  assert.ok(line, 'lookHasOuterwear present');
-  const lookHasOuterwear = eval('(' + line.trim().replace('var lookHasOuterwear=', '').replace(/;$/, '') + ')');
-  assert.equal(lookHasOuterwear({ pieces: [{ category: 'Dress', name: 'red dress' }] }), false);
-  assert.equal(lookHasOuterwear({ pieces: [{ category: 'Outerwear', name: 'none' }] }), false);
-  assert.equal(lookHasOuterwear({ pieces: [{ category: 'Outerwear', name: 'camel coat' }] }), true);
-  assert.match(html, /No outerwear in look\(s\)/); // retry path
+  // PR3 replaced the outerwear-only check with the compatibility validator.
+  assert.match(html, /validateStyleOptions\(currentOptions,compatCtx\)/);
+  assert.match(html, /missing-outerwear/);
+  assert.match(html, /Style compatibility violations, asking the AI again/); // retry path
 });
 
 test('PR1 share import and model preserved', () => {
