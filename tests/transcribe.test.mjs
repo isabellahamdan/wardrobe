@@ -380,3 +380,5 @@ test('voiceChipText truncates at a word boundary with ellipsis', () => {
   assert.ok(long.startsWith(out.slice(0, -1)), 'prefix of original');
   assert.doesNotMatch(html, /extraNotes\.slice\(0,50\)/, 'old hard slice gone');
 });
+
+// Redeploy trigger: pick up DEEPGRAM_API_KEY for all Preview branches.
