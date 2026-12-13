@@ -962,6 +962,7 @@ function killAllMics(){
   if(voiceModeRecognition){try{voiceModeRecognition.abort();}catch(e){}try{voiceModeRecognition.stop();}catch(e){}voiceModeRecognition=null;}
   if(travelVoiceRec){try{travelVoiceRec.abort();}catch(e){}try{travelVoiceRec.stop();}catch(e){}travelVoiceRec=null;}
   voiceRecognitionActive=false;feedbackMicActive=false;searchMicActive=false;voiceModeActive=false;
+  if(typeof cancelVoiceNote==='function')cancelVoiceNote(true);
 }
 
 // ── TABS ──────────────────────────────────────────────────
@@ -980,7 +981,7 @@ function switchTab(tab,btn){
 // ── SPEECH RECOGNITION ────────────────────────────────────
 function getSpeechRecognition(){return window.SpeechRecognition||window.webkitSpeechRecognition||null;}
 
-function toggleMicForTextarea(textareaId,btnId,statusId){
+function toggleMicForTextareaDictation(textareaId,btnId,statusId){
   if(voiceRecognitionActive&&activeMicBtnId===btnId){stopMicForTextarea();return;}
   killAllMics();
   var mySession=_micSession;
@@ -1086,7 +1087,7 @@ function toggleMicForSearch(inputId,btnId,onResultFn){
   },400);
 }
 
-function toggleMicForFeedback(textareaId,btnId,statusId){
+function toggleMicForFeedbackDictation(textareaId,btnId,statusId){
   if(feedbackMicActive&&activeFbBtnId===btnId){stopMicForFeedback();return;}
   killAllMics();
   var mySession=_micSession;
@@ -1149,6 +1150,191 @@ function stopMicForFeedback(){
   if(activeFbBtnId){var btn=document.getElementById(activeFbBtnId);if(btn){btn.classList.remove('recording');btn.textContent='\uD83C\uDF99';}}
   if(activeFbStatusId){var s=document.getElementById(activeFbStatusId);var ta=activeFbTextareaId?document.getElementById(activeFbTextareaId):null;if(s)s.textContent=(ta&&ta.value.length>0)?'Got it. Edit or save.':'';}
   activeFbBtnId=null;activeFbTextareaId=null;activeFbStatusId=null;
+}
+
+
+// ── VOICE NOTES: RECORD, THEN TRANSCRIBE ──────────────────
+// Live dictation ends when Isabella pauses to think, so the Tell me more
+// and feedback mics record a complete voice note first (WhatsApp style)
+// and send it to /api/transcribe (Deepgram, EU, no retention). If
+// recording or transcription is unavailable, they fall back to the live
+// dictation above. The search-bar mic is unchanged.
+var _voiceNote=null;      // active recording state
+var _lastVoiceNote=null;  // last recording kept for retry after a failure
+var VOICE_NOTE_MAX_MS=120000;
+var VOICE_NOTE_MAX_BYTES=3500000;
+
+function voiceNoteSupported(){
+  return typeof navigator!=='undefined'&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)
+    &&typeof MediaRecorder!=='undefined';
+}
+function voiceNoteMimeType(){
+  var candidates=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'];
+  for(var i=0;i<candidates.length;i++){
+    try{if(MediaRecorder.isTypeSupported(candidates[i]))return candidates[i];}catch(e){}
+  }
+  return '';
+}
+function voiceNoteStatus(state,text){
+  var el=state&&state.statusId?document.getElementById(state.statusId):null;
+  if(el)el.textContent=text;
+}
+function voiceNoteCleanupUi(state){
+  if(state.timerInt){clearInterval(state.timerInt);state.timerInt=null;}
+  if(state.autoStop){clearTimeout(state.autoStop);state.autoStop=null;}
+  var btn=document.getElementById(state.btnId);
+  if(btn){btn.classList.remove('recording');btn.textContent=state.btnLabel||'\uD83C\uDFA4';}
+  if(state.actionsEl&&state.actionsEl.parentNode)state.actionsEl.parentNode.removeChild(state.actionsEl);
+  state.actionsEl=null;
+}
+function voiceNoteActions(state,buttons){
+  // Small inline action row (cancel / retry / live dictation) placed
+  // after the status line, or after the mic button if there is none.
+  if(state.actionsEl&&state.actionsEl.parentNode)state.actionsEl.parentNode.removeChild(state.actionsEl);
+  var row=document.createElement('div');
+  row.style.cssText='display:flex;gap:8px;margin-top:6px;flex-wrap:wrap';
+  buttons.forEach(function(b){
+    var btn=document.createElement('button');
+    btn.type='button';btn.textContent=b.label;
+    btn.style.cssText='padding:6px 12px;background:#fff;border:1px solid #6B2D3E;color:#6B2D3E;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;font-family:inherit';
+    btn.onclick=b.onClick;
+    row.appendChild(btn);
+  });
+  var anchor=(state.statusId&&document.getElementById(state.statusId))||document.getElementById(state.btnId);
+  if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(row,anchor.nextSibling);
+  state.actionsEl=row;
+  return row;
+}
+function cancelVoiceNote(silent){
+  var state=_voiceNote;
+  if(!state)return;
+  _voiceNote=null;
+  state.cancelled=true;
+  voiceNoteCleanupUi(state);
+  try{if(state.recorder&&state.recorder.state!=='inactive')state.recorder.stop();}catch(e){}
+  if(state.stream)state.stream.getTracks().forEach(function(t){try{t.stop();}catch(e){}});
+  if(!silent)voiceNoteStatus(state,'Recording cancelled.');
+}
+function startVoiceNote(kind,textareaId,btnId,statusId){
+  killAllMics();
+  var state={kind:kind,textareaId:textareaId,btnId:btnId,statusId:statusId,
+    chunks:[],cancelled:false,startedAt:Date.now(),timerInt:null,autoStop:null,actionsEl:null};
+  _voiceNote=state;
+  var btn=document.getElementById(btnId);
+  state.btnLabel=btn?btn.textContent:'';
+  voiceNoteStatus(state,'Starting microphone...');
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    if(state.cancelled||_voiceNote!==state){stream.getTracks().forEach(function(t){t.stop();});return;}
+    state.stream=stream;
+    var mime=voiceNoteMimeType();
+    var recorder;
+    try{recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);}
+    catch(e){recorder=new MediaRecorder(stream);}
+    state.recorder=recorder;
+    state.mimeType=recorder.mimeType||mime||'audio/mp4';
+    recorder.ondataavailable=function(ev){if(ev.data&&ev.data.size>0)state.chunks.push(ev.data);};
+    recorder.onstop=function(){finishVoiceNote(state);};
+    recorder.onerror=function(){
+      if(_voiceNote===state){_voiceNote=null;voiceNoteCleanupUi(state);
+        stream.getTracks().forEach(function(t){try{t.stop();}catch(e){}});
+        voiceNoteFallback(state,'Recording failed.');}
+    };
+    recorder.start(1000);
+    if(btn){btn.classList.add('recording');btn.textContent='\u23F9';}
+    function tick(){
+      var secs=Math.floor((Date.now()-state.startedAt)/1000);
+      var mm=Math.floor(secs/60),ss=('0'+(secs%60)).slice(-2);
+      voiceNoteStatus(state,'\u25CF Recording '+mm+':'+ss+' \u2014 pause as long as you like, tap mic to stop.');
+    }
+    tick();
+    state.timerInt=setInterval(tick,500);
+    state.autoStop=setTimeout(function(){stopVoiceNote();},VOICE_NOTE_MAX_MS);
+    voiceNoteActions(state,[{label:'\u2715 Cancel',onClick:function(){cancelVoiceNote(false);}}]);
+  }).catch(function(){
+    if(_voiceNote===state)_voiceNote=null;
+    voiceNoteCleanupUi(state);
+    voiceNoteFallback(state,'Microphone unavailable.');
+  });
+}
+function stopVoiceNote(){
+  var state=_voiceNote;
+  if(!state||!state.recorder)return;
+  if(state.timerInt){clearInterval(state.timerInt);state.timerInt=null;}
+  if(state.autoStop){clearTimeout(state.autoStop);state.autoStop=null;}
+  voiceNoteStatus(state,'Transcribing...');
+  try{if(state.recorder.state!=='inactive')state.recorder.stop();}catch(e){finishVoiceNote(state);}
+}
+function finishVoiceNote(state){
+  if(state.cancelled)return;
+  if(_voiceNote===state)_voiceNote=null;
+  if(state.stream)state.stream.getTracks().forEach(function(t){try{t.stop();}catch(e){}});
+  var blob=new Blob(state.chunks,{type:state.mimeType||'audio/mp4'});
+  if(!blob.size){voiceNoteCleanupUi(state);voiceNoteStatus(state,'Nothing recorded. Tap mic to try again.');return;}
+  if(blob.size>VOICE_NOTE_MAX_BYTES){
+    voiceNoteCleanupUi(state);
+    voiceNoteStatus(state,'Recording too large. Please keep voice notes under 2 minutes.');
+    return;
+  }
+  _lastVoiceNote={blob:blob,mimeType:state.mimeType,kind:state.kind,
+    textareaId:state.textareaId,btnId:state.btnId,statusId:state.statusId};
+  transcribeVoiceNote(state,blob);
+}
+function transcribeVoiceNote(state,blob){
+  voiceNoteStatus(state,'Transcribing...');
+  fetch('/api/transcribe',{method:'POST',
+    headers:{'Content-Type':(state.mimeType||blob.type||'audio/mp4').split(';')[0]},
+    body:blob})
+  .then(function(res){
+    return res.json().catch(function(){return {};}).then(function(data){
+      if(!res.ok)throw new Error((data&&data.error)||('Transcription failed ('+res.status+')'));
+      return data;
+    });
+  })
+  .then(function(data){
+    voiceNoteCleanupUi(state);
+    var text=((data&&data.text)||'').trim();
+    var ta=document.getElementById(state.textareaId);
+    if(ta&&text){
+      ta.value=ta.value.trim()?ta.value.replace(/\s+$/,'')+' '+text:text;
+      ta.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    _lastVoiceNote=null;
+    voiceNoteStatus(state,text?'Got it. Edit if needed.':'No speech heard. Tap mic to try again.');
+    if(state.textareaId==='travel-extra'&&typeof checkTravelReady==='function')checkTravelReady();
+  })
+  .catch(function(err){
+    voiceNoteCleanupUi(state);
+    voiceNoteStatus(state,'Transcription failed: '+((err&&err.message)||'network error')+' Your recording is kept.');
+    voiceNoteActions(state,[
+      {label:'Retry transcription',onClick:function(){
+        if(_lastVoiceNote)transcribeVoiceNote(state,_lastVoiceNote.blob);
+      }},
+      {label:'Use live dictation',onClick:function(){
+        if(state.actionsEl&&state.actionsEl.parentNode)state.actionsEl.parentNode.removeChild(state.actionsEl);
+        voiceNoteDictation(state);
+      }}
+    ]);
+  });
+}
+function voiceNoteDictation(state){
+  if(state.kind==='feedback')toggleMicForFeedbackDictation(state.textareaId,state.btnId,state.statusId);
+  else toggleMicForTextareaDictation(state.textareaId,state.btnId,state.statusId);
+}
+function voiceNoteFallback(state,reason){
+  voiceNoteStatus(state,reason+' Using live dictation instead.');
+  voiceNoteDictation(state);
+}
+function toggleMicForTextarea(textareaId,btnId,statusId){
+  if(_voiceNote&&_voiceNote.btnId===btnId){stopVoiceNote();return;}
+  if(voiceRecognitionActive&&activeMicBtnId===btnId){stopMicForTextarea();return;}
+  if(!voiceNoteSupported()){toggleMicForTextareaDictation(textareaId,btnId,statusId);return;}
+  startVoiceNote('textarea',textareaId,btnId,statusId);
+}
+function toggleMicForFeedback(textareaId,btnId,statusId){
+  if(_voiceNote&&_voiceNote.btnId===btnId){stopVoiceNote();return;}
+  if(feedbackMicActive&&activeFbBtnId===btnId){stopMicForFeedback();return;}
+  if(!voiceNoteSupported()){toggleMicForFeedbackDictation(textareaId,btnId,statusId);return;}
+  startVoiceNote('feedback',textareaId,btnId,statusId);
 }
 
 // ── VOICE MODE ────────────────────────────────────────────
