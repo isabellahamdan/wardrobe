@@ -132,6 +132,14 @@ button{cursor:pointer}
 .voice-transcript-preview{font-size:15px;color:#777;font-style:italic;line-height:1.6;margin-bottom:20px}
 .voice-confirm-btn{width:100%;padding:18px;background:#fff;border:none;color:#000;font-size:13px;letter-spacing:0.4em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer}
 .voice-redo-btn{width:100%;padding:14px;background:transparent;border:1px solid #444;color:#888;font-size:12px;letter-spacing:0.3em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;margin-top:8px}
+.voice-review-textarea{width:100%;box-sizing:border-box;background:#111;border:1px solid #444;border-bottom:2px solid #6B2D3E;color:#fff;font-size:18px;font-family:inherit;line-height:1.6;padding:14px 16px;resize:vertical;margin-bottom:14px}
+.voice-review-hint{color:#888;font-size:14px;font-style:italic;line-height:1.5;margin:-6px 0 14px}
+.transcript-review{margin-top:14px}
+.transcript-review-label{font-size:11px;letter-spacing:0.3em;text-transform:uppercase;font-weight:700;margin-bottom:8px}
+.transcript-review textarea{width:100%;box-sizing:border-box;background:#fff;border:1px solid #e0e0e0;border-bottom:2px solid #000;color:#000;font-size:17px;font-family:inherit;line-height:1.6;padding:12px 14px;resize:vertical}
+.transcript-review-actions{display:flex;gap:8px;margin-top:10px}
+.transcript-review-confirm{flex:1;padding:14px;border:none;color:#fff;font-size:12px;letter-spacing:0.3em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer}
+.transcript-review-rerecord{padding:14px 16px;background:transparent;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer}
 .voice-listening{padding:48px 24px;text-align:center}
 .voice-mic-big{width:80px;height:80px;border-radius:50%;background:#6B2D3E;border:none;color:#fff;font-size:36px;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;animation:micPulse 1.2s infinite;cursor:pointer}
 .voice-listening-label{font-size:22px;font-weight:700;color:#000;margin-bottom:8px}
@@ -349,6 +357,15 @@ button{cursor:pointer}
           <div class="voice-listening-transcript" id="voice-transcript-live" style="margin-top:16px"></div>
           <button class="voice-stop-btn" id="voice-done-btn" onclick="stopVoiceListening()" style="display:none">Done &#8594;</button>
         </div>
+        <div id="voice-review-state" style="display:none">
+          <div class="voice-understanding">
+            <div class="voice-understanding-label">Check what I heard</div>
+            <textarea class="voice-review-textarea" id="voice-review-text" rows="4"></textarea>
+            <div class="voice-review-hint">Fix any misheard words, then tap Use this.</div>
+            <button class="voice-confirm-btn" onclick="confirmVoiceReview()">Use this &#8594;</button>
+            <button class="voice-redo-btn" onclick="reRecordVoiceReview()">&#8634; Re-record</button>
+          </div>
+        </div>
         <div id="voice-understanding-state" style="display:none">
           <div class="voice-understanding">
             <div class="voice-understanding-label">Here's what I heard</div>
@@ -490,6 +507,14 @@ button{cursor:pointer}
             <div style="display:flex;gap:10px;align-items:center">
               <button id="mic-plan-voice" ontouchstart="event.preventDefault();startPlanVoice()" onclick="startPlanVoice()" style="width:52px;height:52px;border-radius:50%;background:#2E3F6F;border:none;color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0">&#127897;</button>
               <div id="plan-voice-status" style="font-size:15px;color:#2E3F6F;font-style:italic;line-height:1.5"></div>
+            </div>
+            <div id="plan-voice-review" class="transcript-review" style="display:none">
+              <div class="transcript-review-label" style="color:#2E3F6F">Check what I heard</div>
+              <textarea id="plan-review-text" rows="3"></textarea>
+              <div class="transcript-review-actions">
+                <button class="transcript-review-confirm" style="background:#2E3F6F" onclick="confirmPlanVoiceReview()">Use this &#8594;</button>
+                <button class="transcript-review-rerecord" style="border:1px solid #2E3F6F;color:#2E3F6F" onclick="reRecordPlanVoiceReview()">&#8634; Re-record</button>
+              </div>
             </div>
           </div>
           <div style="margin-bottom:20px">
@@ -746,6 +771,14 @@ button{cursor:pointer}
           <div style="display:flex;gap:10px;align-items:center">
             <button id="mic-travel-voice" onclick="startTravelVoice()" ontouchstart="event.preventDefault();startTravelVoice()" style="width:52px;height:52px;border-radius:50%;background:#6B2D3E;border:none;color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0">&#127897;</button>
             <div id="travel-voice-status" style="font-size:15px;color:#6B2D3E;font-style:italic;line-height:1.5"></div>
+          </div>
+          <div id="travel-voice-review" class="transcript-review" style="display:none">
+            <div class="transcript-review-label" style="color:#6B2D3E">Check what I heard</div>
+            <textarea id="travel-review-text" rows="3"></textarea>
+            <div class="transcript-review-actions">
+              <button class="transcript-review-confirm" style="background:#6B2D3E" onclick="confirmTravelVoiceReview()">Use this &#8594;</button>
+              <button class="transcript-review-rerecord" style="border:1px solid #6B2D3E;color:#6B2D3E" onclick="reRecordTravelVoiceReview()">&#8634; Re-record</button>
+            </div>
           </div>
         </div>
 
@@ -1415,6 +1448,33 @@ function voiceModeResetUi(label){
   var micBtn=document.getElementById('voice-mic-big-btn');if(micBtn)micBtn.style.animation='';
   var doneBtn=document.getElementById('voice-done-btn');if(doneBtn)doneBtn.style.display='none';
 }
+// Editable transcript review: transcription never auto-interprets.
+// Isabella fixes misheard words first; only "Use this" interprets.
+function hideVoiceReview(){var r=document.getElementById('voice-review-state');if(r)r.style.display='none';}
+function showVoiceReview(text){
+  voiceModeTranscript=(text||'').trim();
+  document.getElementById('voice-listening-state').style.display='none';
+  document.getElementById('voice-understanding-state').style.display='none';
+  var ta=document.getElementById('voice-review-text');if(ta)ta.value=voiceModeTranscript;
+  document.getElementById('voice-review-state').style.display='block';
+}
+function confirmVoiceReview(){
+  var ta=document.getElementById('voice-review-text');
+  var edited=ta?ta.value.trim():'';
+  if(!edited){if(ta)ta.placeholder='Nothing here \u2014 type your request or tap Re-record.';return;}
+  voiceModeTranscript=edited;
+  hideVoiceReview();
+  interpretVoiceRequest(voiceModeTranscript);
+}
+function reRecordVoiceReview(){hideVoiceReview();startVoiceListening();}
+function voiceChipText(text,max){
+  var t=String(text||'').trim();
+  if(t.length<=max)return t;
+  var cut=t.slice(0,max);
+  var sp=cut.lastIndexOf(' ');
+  if(sp>max*0.5)cut=cut.slice(0,sp);
+  return cut.replace(/[\s,;:]+$/,'')+'\u2026';
+}
 function handleVoiceMicTap(){
   if(_voiceNoteTranscribing==='voiceMode')return;
   if(_voiceNote&&_voiceNote.kind==='voiceMode'){stopVoiceNote();return;}
@@ -1422,6 +1482,7 @@ function handleVoiceMicTap(){
   startVoiceListening();
 }
 function startVoiceListening(){
+  hideVoiceReview();
   document.getElementById('voice-listening-state').style.display='block';
   document.getElementById('voice-understanding-state').style.display='none';
   document.getElementById('voice-transcript-live').textContent='';
@@ -1435,10 +1496,8 @@ function startVoiceListening(){
   if(micBtn)micBtn.style.animation='micPulse 1.2s infinite';
   startVoiceNote('voiceMode',null,'voice-mic-big-btn','voice-listening-label',{
     onTranscript:function(text){
-      voiceModeTranscript=text.trim();
-      document.getElementById('voice-transcript-live').textContent=voiceModeTranscript;
       voiceModeResetUi();
-      interpretVoiceRequest(voiceModeTranscript);
+      showVoiceReview(text);
     },
     onEmpty:function(msg){
       voiceModeResetUi();
@@ -1450,6 +1509,7 @@ function startVoiceListening(){
   voiceModeActive=true;
 }
 function startVoiceListeningDictation(){
+  hideVoiceReview();
   document.getElementById('voice-listening-state').style.display='block';
   document.getElementById('voice-understanding-state').style.display='none';
   document.getElementById('voice-transcript-live').textContent='';
@@ -1518,20 +1578,22 @@ function stopVoiceListening(){
   var doneBtn=document.getElementById('voice-done-btn');if(doneBtn)doneBtn.style.display='none';
   var transcript=voiceModeTranscript.trim();
   if(!transcript){document.getElementById('voice-transcript-live').textContent='Nothing heard. Speak clearly or use From Scratch instead.';return;}
-  interpretVoiceRequest(transcript);
+  showVoiceReview(transcript);
 }
 function redoVoice(){
+  hideVoiceReview();
   document.getElementById('voice-understanding-state').style.display='none';
   document.getElementById('voice-listening-state').style.display='block';
   document.getElementById('voice-transcript-live').textContent='';
   voiceModeTranscript='';voiceInterpretation=null;startVoiceListening();
 }
 async function interpretVoiceRequest(transcript){
+  hideVoiceReview();
   document.getElementById('voice-listening-state').style.display='none';
   document.getElementById('voice-understanding-state').style.display='block';
   document.getElementById('voice-heard-tags').innerHTML='<span style="color:#555;font-size:14px;font-style:italic">Interpreting...</span>';
   document.getElementById('voice-transcript-preview').textContent='"'+transcript+'"';
-  var prompt='Parse this style request. Extract occasion, weather, anchor piece if mentioned, and extra notes.\nOccasions: Day, Work, Night Out, Event\nWeather: Warm, Mild, Cold/Rain, Winter\nRespond ONLY in JSON: {"occasion":"Day","weather":"Warm","anchorPiece":"silk top or null","extraNotes":"any other context"}\nRequest: '+transcript;
+  var prompt='Parse this style request. Extract occasion, weather, anchor piece if mentioned, and extra notes.\nOccasions: Day, Work, Night Out, Event\nWeather: Warm, Mild, Cold/Rain, Winter\nRespond ONLY in JSON: {"occasion":"Day","weather":"Warm","anchorPiece":"silk top or null","extraNotes":"brief summary, max 12 words"}\nRequest: '+transcript;
   try{
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:300,system:'Parse fashion requests. Respond only in JSON.',messages:[{role:'user',content:prompt}]})});
     var data=await res.json();
@@ -1541,11 +1603,11 @@ async function interpretVoiceRequest(transcript){
     if(voiceInterpretation.occasion)tags+='<span class="voice-heard-tag highlight">'+voiceInterpretation.occasion+'</span>';
     if(voiceInterpretation.weather)tags+='<span class="voice-heard-tag highlight">'+voiceInterpretation.weather+'</span>';
     if(voiceInterpretation.anchorPiece&&voiceInterpretation.anchorPiece!=='null'&&voiceInterpretation.anchorPiece)tags+='<span class="voice-heard-tag">From: '+voiceInterpretation.anchorPiece+'</span>';
-    if(voiceInterpretation.extraNotes&&voiceInterpretation.extraNotes!=='null'&&voiceInterpretation.extraNotes)tags+='<span class="voice-heard-tag">'+voiceInterpretation.extraNotes.slice(0,50)+'</span>';
+    if(voiceInterpretation.extraNotes&&voiceInterpretation.extraNotes!=='null'&&voiceInterpretation.extraNotes)tags+='<span class="voice-heard-tag">'+voiceChipText(voiceInterpretation.extraNotes,90)+'</span>';
     document.getElementById('voice-heard-tags').innerHTML=tags||'<span style="color:#aaa;font-size:14px">Could not parse clearly - tap confirm to try anyway</span>';
   }catch(e){
     voiceInterpretation={occasion:'Day',weather:'Mild',extraNotes:transcript,originalTranscript:transcript};
-    document.getElementById('voice-heard-tags').innerHTML='<span class="voice-heard-tag">'+transcript.slice(0,60)+'</span>';
+    document.getElementById('voice-heard-tags').innerHTML='<span class="voice-heard-tag">'+voiceChipText(transcript,90)+'</span>';
   }
 }
 async function confirmVoiceAndCompose(){
@@ -2037,6 +2099,7 @@ async function sendChat(){
 function resetStylist(){
   selectedOccasion=null;selectedWeatherStyle=null;currentOptions=[];chatHistory=[];selectedPieceId=null;selectedPieceData=null;archiveOnlyState=true;voiceModeTranscript='';voiceInterpretation=null;
   killAllMics();
+  ['voice-review-state','travel-voice-review','plan-voice-review'].forEach(function(id){var r=document.getElementById(id);if(r)r.style.display='none';});
   document.querySelectorAll('.occasion-btn,.weather-btn').forEach(function(b){b.classList.remove('active');});
   document.querySelectorAll('.mode-btn,.mode-btn-voice').forEach(function(b){b.classList.remove('active');});
   var ec=document.getElementById('extra-context');if(ec)ec.value='';var ecp=document.getElementById('extra-context-piece');if(ecp)ecp.value='';
@@ -2870,12 +2933,11 @@ function startTravelVoice(){
   var btn=document.getElementById('mic-travel-voice');
   var statusEl=document.getElementById('travel-voice-status');
   travelVoiceAccumulated='';
+  hideTravelVoiceReview();
   startVoiceNote('travel',null,'mic-travel-voice','travel-voice-status',{
     btnBackground:'#6B2D3E',
     onTranscript:function(text){
-      travelVoiceAccumulated=text.trim();
-      if(statusEl)statusEl.textContent='Parsing your trip...';
-      parseTravelVoice(travelVoiceAccumulated);
+      showTravelVoiceReview(text);
     },
     onEmpty:function(msg){if(statusEl)statusEl.textContent=msg;},
     onCancel:function(){if(statusEl)statusEl.textContent='Recording cancelled.';},
@@ -2884,6 +2946,26 @@ function startTravelVoice(){
   travelVoiceActive=true;
   if(btn)btn.style.background='#8B1A30';
 }
+function hideTravelVoiceReview(){var r=document.getElementById('travel-voice-review');if(r)r.style.display='none';}
+function showTravelVoiceReview(text){
+  travelVoiceActive=false;
+  travelVoiceAccumulated=(text||'').trim();
+  var ta=document.getElementById('travel-review-text');if(ta)ta.value=travelVoiceAccumulated;
+  var r=document.getElementById('travel-voice-review');if(r)r.style.display='block';
+  var statusEl=document.getElementById('travel-voice-status');
+  if(statusEl)statusEl.textContent='Check the text, fix anything misheard, then tap Use this.';
+}
+function confirmTravelVoiceReview(){
+  var ta=document.getElementById('travel-review-text');
+  var edited=ta?ta.value.trim():'';
+  var statusEl=document.getElementById('travel-voice-status');
+  if(!edited){if(statusEl)statusEl.textContent='Nothing there \u2014 type your trip or tap Re-record.';return;}
+  travelVoiceAccumulated=edited;
+  hideTravelVoiceReview();
+  if(statusEl)statusEl.textContent='Parsing your trip...';
+  parseTravelVoice(travelVoiceAccumulated);
+}
+function reRecordTravelVoiceReview(){hideTravelVoiceReview();startTravelVoice();}
 function startTravelVoiceDictation(){
   var btn=document.getElementById('mic-travel-voice');
   var statusEl=document.getElementById('travel-voice-status');
@@ -2895,10 +2977,7 @@ function startTravelVoiceDictation(){
     if(travelVoiceRec){try{travelVoiceRec.stop();}catch(e){}travelVoiceRec=null;}
     if(btn){btn.style.background='#6B2D3E';btn.innerHTML='&#127897;';}
     var best=travelVoiceAccumulated.trim();
-    if(best){
-      if(statusEl)statusEl.textContent='Parsing your trip...';
-      parseTravelVoice(best);
-    }
+    if(best)showTravelVoiceReview(best);
     return;
   }
   killAllMics();
@@ -3427,12 +3506,11 @@ function startPlanVoice(){
   var btn=document.getElementById('mic-plan-voice');
   var statusEl=document.getElementById('plan-voice-status');
   planVoiceAccumulated='';
+  hidePlanVoiceReview();
   startVoiceNote('plan',null,'mic-plan-voice','plan-voice-status',{
     btnBackground:'#2E3F6F',
     onTranscript:function(text){
-      planVoiceAccumulated=text.trim();
-      if(statusEl)statusEl.textContent='Parsing...';
-      parsePlanVoice(planVoiceAccumulated);
+      showPlanVoiceReview(text);
     },
     onEmpty:function(msg){if(statusEl)statusEl.textContent=msg;},
     onCancel:function(){if(statusEl)statusEl.textContent='Recording cancelled.';},
@@ -3441,6 +3519,26 @@ function startPlanVoice(){
   planVoiceActive=true;
   if(btn)btn.style.background='#1a2850';
 }
+function hidePlanVoiceReview(){var r=document.getElementById('plan-voice-review');if(r)r.style.display='none';}
+function showPlanVoiceReview(text){
+  planVoiceActive=false;
+  planVoiceAccumulated=(text||'').trim();
+  var ta=document.getElementById('plan-review-text');if(ta)ta.value=planVoiceAccumulated;
+  var r=document.getElementById('plan-voice-review');if(r)r.style.display='block';
+  var statusEl=document.getElementById('plan-voice-status');
+  if(statusEl)statusEl.textContent='Check the text, fix anything misheard, then tap Use this.';
+}
+function confirmPlanVoiceReview(){
+  var ta=document.getElementById('plan-review-text');
+  var edited=ta?ta.value.trim():'';
+  var statusEl=document.getElementById('plan-voice-status');
+  if(!edited){if(statusEl)statusEl.textContent='Nothing there \u2014 type your plan or tap Re-record.';return;}
+  planVoiceAccumulated=edited;
+  hidePlanVoiceReview();
+  if(statusEl)statusEl.textContent='Parsing...';
+  parsePlanVoice(planVoiceAccumulated);
+}
+function reRecordPlanVoiceReview(){hidePlanVoiceReview();startPlanVoice();}
 function startPlanVoiceDictation(){
   var btn=document.getElementById('mic-plan-voice');
   var statusEl=document.getElementById('plan-voice-status');
@@ -3451,7 +3549,7 @@ function startPlanVoiceDictation(){
     if(planVoiceRec){try{planVoiceRec.stop();}catch(e){}planVoiceRec=null;}
     if(btn){btn.style.background='#2E3F6F';btn.innerHTML='&#127897;';}
     var best=planVoiceAccumulated.trim();
-    if(best){if(statusEl)statusEl.textContent='Parsing...';parsePlanVoice(best);}
+    if(best)showPlanVoiceReview(best);
     return;
   }
   killAllMics();
