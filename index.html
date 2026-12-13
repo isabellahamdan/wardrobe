@@ -961,7 +961,7 @@ var SUPABASE_URL='https://yuxrzkqnyretndegkbip.supabase.co';
 var SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl1eHJ6a3FueXJldG5kZWdrYmlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk2NDYwOTYsImV4cCI6MjA5NTIyMjA5Nn0.szoFwVC6qsxdehJuoHaNgz79wYw5gqkydoUskGRFYOY';
 var sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 
-var USER_PROFILE="You are Isabella's personal stylist AI.\nPHYSICAL: Dark curly hair, neutral-cool olive skin, dark brown eyes, slim toned figure, always red nails.\nBEST COLORS: Deep Burgundy, Navy, Royal Blue, Soft Teal, Slate Blue, Lavender Gray, Deep Plum, Cool Taupe, Dusty Rose, Black, White, Chocolate Brown, Caramel.\nAVOID: Orange, Rust, Bright Yellow, Warm Camel, Neons, Hot Pink.\nSTYLE: Feminine-sensual European chic. Wide-leg trousers, midi skirts, wrap skirts, mini with boots. Layered necklaces, hoop earrings. Knee-high boots, strappy heels. Trench coat is her hero. Animal print as edgy accent.\nCOMMUNICATION: Direct and pragmatic. For pieces NOT in her wardrobe, give a vivid visual description so she can picture it exactly.";
+var USER_PROFILE="You are Isabella's personal stylist AI.\nPHYSICAL: Dark curly hair, neutral-cool olive skin, dark brown eyes, slim toned figure, always red nails.\nBEST COLORS: Deep Burgundy, Navy, Royal Blue, Soft Teal, Slate Blue, Lavender Gray, Deep Plum, Cool Taupe, Dusty Rose, Black, White, Chocolate Brown, Caramel.\nLESS FLATTERING (for future purchases prefer BEST COLORS, especially navy/blue): Orange, Rust, Bright Yellow, Warm Camel, Neons, Hot Pink. This is NOT a wearing ban: she owns and loves colorful pieces in these colors and will keep wearing them - style owned pieces grounded with black/navy/neutrals, never exclude them just for color.\nSTYLE: Feminine-sensual European chic. Wide-leg trousers, midi skirts, wrap skirts, mini with boots. Layered necklaces, hoop earrings. Knee-high boots, strappy heels. Trench coat is her hero. Animal print as edgy accent.\nCOMMUNICATION: Direct and pragmatic. For pieces NOT in her wardrobe, give a vivid visual description so she can picture it exactly.";
 
 // ── STATE ─────────────────────────────────────────────────
 var selectedOccasion=null,selectedWeatherStyle=null;
@@ -1786,6 +1786,79 @@ function styleRainBadShoe(piece){
   var t=stylePieceText(piece).toLowerCase();
   return /\b(slingback|sling-back|sandal|sandals|open[- ]toe|open[- ]heel|ballet flats?|low[- ]vamp|espadrilles?|mules?|flip[- ]flops?)\b/.test(t);
 }
+// --- Look diversity (Isabella, 2026-12-13: two looks around her red
+// floral skirt differed only by swapping one black tank for another,
+// same red cardigan in both. "The only piece constant should have been
+// the skirt.") ---
+function stylePieceColors(piece){
+  var t=stylePieceText(piece).toLowerCase();
+  return ['black','white','cream','beige','camel','tan','brown','chocolate','grey','gray','silver','gold','red','burgundy','wine','pink','fuchsia','orange','coral','yellow','green','olive','mint','teal','blue','navy','purple','lilac']
+    .filter(function(c){return new RegExp('\\b'+c+'\\b').test(t);});
+}
+function styleGarmentType(piece){
+  var t=stylePieceText(piece).toLowerCase();
+  var types=[['tank',/\b(tank|camisole|cami)\b/],['shirt/blouse',/\b(shirt|blouse)\b/],['tee',/\b(tee|t-shirt)\b/],
+    ['knit',/\b(knit|sweater|jumper|pullover|turtleneck)\b/],['dress',/\bdress\b/],['skirt',/\bskirt\b/],
+    ['trousers',/\b(trousers|pants)\b/],['jeans',/\bjeans\b/],['shorts',/\bshorts\b/],
+    ['cardigan',/\bcardigan\b/],['blazer',/\bblazer\b/],['coat',/\b(coat|trench|parka|puffer)\b/],['jacket',/\bjacket\b/],
+    ['boots',/\bboots?\b/],['heels',/\b(heels?|pumps?|stilettos?)\b/],['loafers',/\bloafers?\b/],
+    ['flats',/\b(flats|ballet)\b/],['sandals',/\bsandals?\b/],['sneakers',/\b(sneakers|trainers)\b/]];
+  for(var i=0;i<types.length;i++){if(types[i][1].test(t))return types[i][0];}
+  return null;
+}
+function styleCategoryGroup(piece){
+  var c=String((piece&&piece.category)||'').toLowerCase();
+  if(/dress/.test(c))return 'dress';
+  if(/outerwear|coat|jacket|blazer|cardigan/.test(c)||styleIsOuterwearPiece(piece))return 'outerwear';
+  if(/top/.test(c))return 'top';
+  if(/bottom|skirt|trousers|pants|jeans|shorts/.test(c))return 'bottom';
+  if(/shoe|boot|heel|loafer|flat|sandal|sneaker/.test(c))return 'shoes';
+  return c||'other';
+}
+function styleNameTokens(piece){
+  var stop={the:1,a:1,an:1,and:1,with:1,for:1,that:1,this:1,her:1,your:1,into:1,over:1,under:1,worn:1,wear:1,piece:1,anchor:1};
+  return String((piece&&piece.name)||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/)
+    .filter(function(w){return w.length>2&&!stop[w];});
+}
+// Same archived piece, or two pieces so alike that swapping them is not a
+// different outfit (same slot, same color, same garment type — e.g. two
+// black tanks), or near-identical descriptions when IDs are missing.
+function stylePiecesNearIdentical(a,b){
+  var ida=styleNormId(a&&a.wardrobeId),idb=styleNormId(b&&b.wardrobeId);
+  if(ida&&idb&&ida===idb)return true;
+  if(styleCategoryGroup(a)!==styleCategoryGroup(b))return false;
+  var ca=stylePieceColors(a),cb=stylePieceColors(b);
+  var sameColor=ca.some(function(c){return cb.indexOf(c)>=0;});
+  var ta=styleGarmentType(a),tb=styleGarmentType(b);
+  if(sameColor&&ta&&ta===tb)return true;
+  var wa=styleNameTokens(a),wb=styleNameTokens(b);
+  if(wa.length&&wb.length){
+    var shared=wa.filter(function(w){return wb.indexOf(w)>=0;}).length;
+    if(shared/Math.max(wa.length,wb.length)>=0.6)return true;
+  }
+  return false;
+}
+function styleLookPieces(opt){
+  return ((opt&&opt.pieces)||[]).filter(function(pc){return pc&&pc.name&&String(pc.name).trim()&&['none','n/a','not needed','skip'].indexOf(String(pc.name).toLowerCase().trim())<0;});
+}
+// Pairs of pieces (one per look) that repeat across the two looks.
+function styleSharedPieces(optA,optB,anchorId){
+  var anchor=styleNormId(anchorId);
+  var usedB={},matches=[];
+  styleLookPieces(optA).forEach(function(a){
+    var list=styleLookPieces(optB);
+    for(var i=0;i<list.length;i++){
+      if(usedB[i])continue;
+      if(stylePiecesNearIdentical(a,list[i])){
+        usedB[i]=true;
+        var ida=styleNormId(a.wardrobeId);
+        matches.push({a:a,b:list[i],isAnchor:!!(anchor&&ida&&ida===anchor)});
+        break;
+      }
+    }
+  });
+  return matches;
+}
 function validateStyleOptions(options,ctx){
   ctx=ctx||{};
   var weather=String(ctx.weather||'');
@@ -1838,6 +1911,30 @@ function validateStyleOptions(options,ctx){
       violations.push({look:look,code:'missing-outerwear',message:'Look '+look+': no Outerwear piece in '+weather+' weather. Add one'+(outerwearIds.length?' from AVAILABLE OUTERWEAR by exact WARDROBE_ID':' (archived if possible, otherwise a clearly not-in-archive coat with wardrobeId null)')+'.'});
     }
   });
+  // Look diversity: the two looks must be genuinely different outfits.
+  // Only the anchor piece (Piece mode) may repeat; near-identical tops
+  // (two black tanks) do not count as a different look.
+  var anchorId=styleNormId(ctx.anchorId);
+  for(var i=0;i<(options||[]).length;i++){
+    for(var j=i+1;j<(options||[]).length;j++){
+      var matches=styleSharedPieces(options[i],options[j],anchorId);
+      var nonAnchor=matches.filter(function(m){return !m.isAnchor;});
+      var hasAnchor=matches.some(function(m){return m.isAnchor;});
+      if(matches.length>1||(anchorId&&hasAnchor&&nonAnchor.length>=1)){
+        violations.push({look:j+1,code:'looks-too-similar',message:'Looks '+(i+1)+' and '+(j+1)+' are pretty much the same outfit: they share '+matches.map(function(m){return '"'+m.a.name+'"';}).join(', ')+'. '+(anchorId?'Only the anchor piece may repeat between the two looks; everything else must change. ':'No piece may repeat between the two looks. ')+'Rebuild Look '+(j+1)+' as a genuinely different outfit: different top in BOTH color and type/silhouette, different layer/outerwear, different shoes where the archive allows, different formula/inspiration basis and mood (e.g. one polished, one relaxed or colorful). If the archive truly lacks alternatives, say so in why/wardrobeGap instead of presenting a clone as a second option.'});
+      }
+      var topsA=styleLookPieces(options[i]).filter(function(pc){return styleCategoryGroup(pc)==='top';});
+      var topsB=styleLookPieces(options[j]).filter(function(pc){return styleCategoryGroup(pc)==='top';});
+      var cloneTops=null;
+      topsA.forEach(function(a){topsB.forEach(function(b){
+        var ida=styleNormId(a.wardrobeId),idb=styleNormId(b.wardrobeId);
+        if(!cloneTops&&!(ida&&idb&&ida===idb)&&stylePiecesNearIdentical(a,b))cloneTops=[a,b];
+      });});
+      if(cloneTops){
+        violations.push({look:j+1,code:'near-identical-tops',message:'Looks '+(i+1)+' and '+(j+1)+' use near-identical tops ("'+cloneTops[0].name+'" vs "'+cloneTops[1].name+'"). Two tops of the same color and type (e.g. two black tanks) are the same choice, not two outfits. Give Look '+(j+1)+' a top of a different color AND type/silhouette (e.g. white shirt vs black knit vs colorful blouse).'});
+      }
+    }
+  }
   return violations;
 }
 function repairStyleOptions(options,ctx){
@@ -1847,7 +1944,7 @@ function repairStyleOptions(options,ctx){
   var isRain=/rain/i.test(weather);
   var outerwearIds=(ctx.outerwearIds||[]).map(styleNormId).filter(Boolean);
   var layeringOk=styleUserRequestedDressLayering(ctx.extraNotes);
-  return (options||[]).map(function(opt){
+  var repaired=(options||[]).map(function(opt){
     var o=Object.assign({},opt);
     var pieces=(o.pieces||[]).slice();
     var gaps=[];
@@ -1878,6 +1975,35 @@ function repairStyleOptions(options,ctx){
     o.wardrobeGap=gaps.join(' ');
     return o;
   });
+  // Diversity repair (least-bad, consistent with the repairs above): if
+  // the retry still clones Look 1, strip the duplicated non-anchor
+  // pieces from the later look and label the gap, rather than
+  // presenting a clone as a real alternative. The anchor stays.
+  var anchorId=styleNormId(ctx.anchorId);
+  for(var i=0;i<repaired.length;i++){
+    for(var j=i+1;j<repaired.length;j++){
+      var matches=styleSharedPieces(repaired[i],repaired[j],anchorId);
+      var nonAnchor=matches.filter(function(m){return !m.isAnchor;});
+      var topsA=styleLookPieces(repaired[i]).filter(function(pc){return styleCategoryGroup(pc)==='top';});
+      var cloneTopB=null;
+      styleLookPieces(repaired[j]).filter(function(pc){return styleCategoryGroup(pc)==='top';}).forEach(function(b){
+        topsA.forEach(function(a){
+          var ida=styleNormId(a.wardrobeId),idb=styleNormId(b.wardrobeId);
+          if(!cloneTopB&&!(ida&&idb&&ida===idb)&&stylePiecesNearIdentical(a,b))cloneTopB=b;
+        });
+      });
+      var tooSimilar=matches.length>1||(anchorId&&matches.some(function(m){return m.isAnchor;})&&nonAnchor.length>=1);
+      if(!tooSimilar&&!cloneTopB)continue;
+      var remove=nonAnchor.map(function(m){return m.b;});
+      if(cloneTopB&&remove.indexOf(cloneTopB)<0)remove.push(cloneTopB);
+      if(!remove.length)continue;
+      var removedNames=remove.map(function(pc){return '"'+pc.name+'"';}).join(', ');
+      repaired[j].pieces=(repaired[j].pieces||[]).filter(function(pc){return remove.indexOf(pc)<0;});
+      var note='Wardrobe gap: Look '+(j+1)+' duplicated Look '+(i+1)+' ('+removedNames+'), so the repeated pieces were removed. A genuinely different second look'+(anchorId?' around the anchor piece':'')+' needs a different top (color and type), layer and shoes from the archive.';
+      repaired[j].wardrobeGap=(repaired[j].wardrobeGap?repaired[j].wardrobeGap+' ':'')+note;
+    }
+  }
+  return repaired;
 }
 function isArchivedOuterwearDescription(description){
   var desc=String(description||'');
@@ -1890,6 +2016,48 @@ function isArchivedOuterwearDescription(description){
   return false;
 }
 // STYLE-COMPAT-END
+
+
+// STYLE-INSPO-START
+// Isabella's style profile, distilled 2026-12-13 from her recent Instagram
+// saves (past year weighted) + Wardrobe archive colors. She corrected an
+// earlier neutral-palette reading: she likes colors.
+var STYLE_PROFILE_BLOCK = [
+  "ISABELLA'S STYLE PROFILE (Style Me only; where this conflicts with the general profile, this wins):",
+  '- Black is her real base; build on it with real color she owns: green/olive, red, burgundy/wine, pink, blue, floral. Neutrals (white, beige, brown) ground an outfit, they are not the outfit. Do not default to all-neutral looks.',
+  '- Long lines (wide-leg, midi/maxi) with a defined waist when volume is present (tuck, belt, fitted top).',
+  '- Formulas she saves: structured layer (blazer/coat/trench/cardigan) + shirt or blouse + tailored trousers or jeans; dress as a complete outfit with a coat/cardigan OVER it; long skirt + fitted/tucked top; elevated basics with one color piece.',
+  '- Capsule logic: prefer pieces that combine many ways. One statement at a time. Shoes are a proportion decision (slim/pointed with wide-leg, hem near ankle, boot shaft meeting skirt hem).',
+  '- Palette: navy/blue is especially flattering and preferred for future purchases. But she owns and loves orange, hot pink and other colorful pieces: style them, grounded with black, navy or neutrals; never exclude an owned piece just for its color.',
+  '- Recent inspirations outweigh older ones; old saves may be outdated or changed-mind.'
+].join('\n');
+var INSPO_OUTFIT_MAX_ITEMS = 24;
+var INSPO_OUTFIT_MAX_CHARS_EACH = 280;
+var INSPO_OUTFIT_MAX_CHARS_TOTAL = 7000;
+function buildInspirationOutfitContext(rows){
+  var items=[];
+  (rows||[]).forEach(function(i){
+    if(items.length>=INSPO_OUTFIT_MAX_ITEMS)return;
+    var summary=String((i&&i.ai_summary)||'').trim();
+    var text=String((i&&i.text_content)||'').split('\n').filter(function(l){return !/^https?:\/\//.test(l.trim());}).join(' ').trim();
+    var body=summary||text;
+    if(!body||body.length<12)return;
+    if(body.length>INSPO_OUTFIT_MAX_CHARS_EACH)body=body.slice(0,INSPO_OUTFIT_MAX_CHARS_EACH-1).trim()+'…';
+    items.push(body);
+  });
+  if(!items.length)return '';
+  var lines=[],total=0;
+  for(var n=0;n<items.length;n++){
+    var line='INSPO-'+(n+1)+': '+items[n];
+    if(total+line.length>INSPO_OUTFIT_MAX_CHARS_TOTAL)break;
+    lines.push(line);total+=line.length;
+  }
+  if(!lines.length)return '';
+  return '\n\nHER SAVED INSPIRATION OUTFITS (most recent first; INSPO-1 is newest and recent inspirations outweigh older ones):\n'+lines.join('\n');
+}
+var INSPIRATION_MATCH_RULE = '13) INSPIRATION MATCHING: compare HER SAVED INSPIRATION OUTFITS with her archive. When she owns pieces similar to an inspiration outfit (same kind of piece, color family, silhouette or formula), build that look on the inspiration: recreate its formula using her actual similar pieces by exact WARDROBE_ID, adapting colors/details to what she owns. Name it in that look\'s "why" line, e.g. "Based on your saved inspiration INSPO-3: <short description>". Prefer the most recent matching inspiration. If a key element of the inspiration has no similar archive piece, keep the rest of the formula, label that element NOT IN ARCHIVE (wardrobeId null) or put it in wardrobeGap; never invent an archive piece or description to force a match. Inspiration never overrides compatibility, weather, or past-feedback rules.';
+var LOOK_DIVERSITY_RULE = '14) LOOK DIVERSITY (non-negotiable): Look 1 and Look 2 must be genuinely different outfits, not variations of one outfit. In Piece mode ONLY the anchor piece may repeat; in general Style Me no piece repeats. Different top in BOTH color and type/silhouette (white shirt vs black knit vs colorful blouse; two black tanks are the SAME choice, not two looks), different layer/outerwear, different shoes where the archive allows, different formula/inspiration basis and mood (e.g. one polished, one relaxed or colorful). Before answering, compare the two looks piece by piece; if swapping a near-identical top is the only difference, rebuild Look 2. If the archive truly lacks alternatives, make the looks as different as possible and say so honestly in why/wardrobeGap rather than presenting a clone as a second option.';
+// STYLE-INSPO-END
 
 async function _doCompose(extra,anchorPiece){
   // Fetch metadata only — no images — same pattern as gallery to avoid timeout
@@ -1906,6 +2074,7 @@ async function _doCompose(extra,anchorPiece){
   var textInspo=regularInspo.filter(function(i){return i.type==='text'||!i.type;});
   var tipsList=textInspo.map(function(i){var lines=(i.text_content||'').split('\n').filter(function(l){return !l.startsWith('http');});return '- '+(i.ai_summary||(lines.join(' ').trim()));}).filter(Boolean).slice(0,40).join('\n');
   var inspoContext=(tipsList?'\n\nSTYLE RULES & TIPS (MANDATORY):\n'+tipsList:'')+influencerContext;
+  var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
   var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather,created_at').order('created_at',{ascending:false}).limit(120);
   var fbData=fbResp.data||[];
   var liked=fbData.filter(function(f){return f.feedback==='like';});
@@ -1943,8 +2112,8 @@ async function _doCompose(extra,anchorPiece){
   // Check recently used for variety
   var recentCtx=getRecentlyUsedContext();
   var wornCtx=getWornTopsContext();
-  var rule3=anchorPiece?'3) TWO DIFFERENT looks built around the SAME anchor piece — vary the other pieces and styling, but the anchor piece itself appears in both.':'3) TWO VERY DIFFERENT looks — different top, different bottom, different vibe.';
-  var prompt='Style Isabella for: '+selectedOccasion+' / '+selectedWeatherStyle+' weather.\n'+(extra?'HER NOTES: '+extra:'')+'\n\n'+archiveInstruction+anchorContext+'\n\nINDIVIDUAL PIECES ('+pieces.length+'):\n'+(piecesList||'None yet')+'\n\nFULL LOOKS ('+looks.length+'):\n'+(looksList||'None yet')+bottomsSection+inspoContext+fbContext+recentCtx+wornCtx+outerwearSection+weatherRulesBlock+'\n\nRULES:\n0) THINK FIRST. Before choosing pieces, fill the "thinking" field: (a) what the weather requires (layers, footwear, fabric), (b) which STYLE RULES & TIPS apply, (c) which PAST FEEDBACK applies, (d) which style icons inspire the look. Then build the looks from that thinking.\n1) Tips are law.\n2) Mine full looks for pieces. Mix pieces from different looks freely.\n'+rule3+'\n4) Omit empty slots.\n5) Archive first. WARDROBE_IDs required for tops and bottoms.\n6) DO NOT suggest any top from the recently used list above.\n7) COMPATIBILITY (non-negotiable): a Dress is a complete outfit. NEVER combine a Dress with a Top or Bottom, and never layer a blouse, shirt or top under or over a dress, unless HER NOTES explicitly ask for that layering or the dress is explicitly a pinafore/jumper dress designed for layering. If the anchor piece is a dress, both looks are dress looks with no Top/Bottom; if the anchor is a top, do not add a dress.\n8) ONE STATEMENT AT A TIME: if one piece is printed, embellished, lace, stone/sequin or studded, every other piece is quiet and solid. Never combine competing patterns (for example floral dress + striped top, check + stripes). No lace + floral + studs pile-ups.\n9) PHYSICAL PLAUSIBILITY + ARCHIVE TRUTH: for her archived pieces, base the name, note and styling ONLY on the archive description; never invent construction details. Only claim sleeve, cuff or neckline effects that match the garment as described. A short-sleeved top has no cuffs at the wrists. Do not invent construction details, and do not describe layering that cannot physically be worn.\n10) Dress looks are welcome, but in Cold/Rain/Winter warmth comes from Outerwear/cardigan OVER the dress, tights, and closed-toe closed-heel shoes or boots - not a top underneath.\n11) WEATHER RULES above are non-negotiable, including footwear. Archived pieces must be described only as the archive describes them - never invent construction details (sleeves, cuffs, neckline, fabric) for her own clothes. A not-in-archive piece is allowed only when the archive has no suitable option, with wardrobeId null and a note saying it is not in the archive.\n12) PAST FEEDBACK is a standing instruction: never repeat what she criticised (for example a belt that did not match).\n\nRespond ONLY in JSON:\n{"thinking":{"weather":"what the weather requires","layers":"layering plan","tipsUsed":["tips applied"],"feedbackUsed":["past feedback applied"],"inspiration":"which icon or inspiration used"},"options":[{"headline":"3-4 word poetic title","colorStory":"one sentence","pieces":[{"category":"Top","name":"vivid description","note":"optional","wardrobeId":"WARDROBE_ID or null"},{"category":"Bottom","name":"vivid description",'+bottomIdSchema+'}'+outerwearSchema+'],"stylistNote":"one tip","why":"one sentence: the weather decision, one tip applied, one past feedback applied","lip":"lip color","edge":"one elevating detail","wardrobeGap":"missing piece she does not own, or empty string"},{"headline":"...","colorStory":"...","pieces":[...],"stylistNote":"...","why":"...","lip":"...","edge":"...","wardrobeGap":""}]}';
+  var rule3=anchorPiece?'3) TWO GENUINELY DIFFERENT looks built around the SAME anchor piece — the anchor is the ONLY piece that may repeat; top (color AND type), layer/outerwear, shoes, formula and mood must all differ.':'3) TWO GENUINELY DIFFERENT looks — no piece repeats; different top (color AND type), different bottom, different layer, different shoes, different vibe.';
+  var prompt='Style Isabella for: '+selectedOccasion+' / '+selectedWeatherStyle+' weather.\n'+(extra?'HER NOTES: '+extra:'')+'\n\n'+archiveInstruction+anchorContext+'\n\nINDIVIDUAL PIECES ('+pieces.length+'):\n'+(piecesList||'None yet')+'\n\nFULL LOOKS ('+looks.length+'):\n'+(looksList||'None yet')+bottomsSection+'\n\n'+STYLE_PROFILE_BLOCK+inspoContext+inspoOutfitContext+fbContext+recentCtx+wornCtx+outerwearSection+weatherRulesBlock+'\n\nRULES:\n0) THINK FIRST. Before choosing pieces, fill the "thinking" field: (a) what the weather requires (layers, footwear, fabric), (b) which STYLE RULES & TIPS apply, (c) which PAST FEEDBACK applies, (d) which saved inspiration outfit (INSPO-n) matches pieces she owns and will anchor each look. Then build the looks from that thinking.\n1) Tips are law.\n2) Mine full looks for pieces. Mix pieces from different looks freely.\n'+rule3+'\n4) Omit empty slots.\n5) Archive first. WARDROBE_IDs required for tops and bottoms.\n6) DO NOT suggest any top from the recently used list above.\n7) COMPATIBILITY (non-negotiable): a Dress is a complete outfit. NEVER combine a Dress with a Top or Bottom, and never layer a blouse, shirt or top under or over a dress, unless HER NOTES explicitly ask for that layering or the dress is explicitly a pinafore/jumper dress designed for layering. If the anchor piece is a dress, both looks are dress looks with no Top/Bottom; if the anchor is a top, do not add a dress.\n8) ONE STATEMENT AT A TIME: if one piece is printed, embellished, lace, stone/sequin or studded, every other piece is quiet and solid. Never combine competing patterns (for example floral dress + striped top, check + stripes). No lace + floral + studs pile-ups.\n9) PHYSICAL PLAUSIBILITY + ARCHIVE TRUTH: for her archived pieces, base the name, note and styling ONLY on the archive description; never invent construction details. Only claim sleeve, cuff or neckline effects that match the garment as described. A short-sleeved top has no cuffs at the wrists. Do not invent construction details, and do not describe layering that cannot physically be worn.\n10) Dress looks are welcome, but in Cold/Rain/Winter warmth comes from Outerwear/cardigan OVER the dress, tights, and closed-toe closed-heel shoes or boots - not a top underneath.\n11) WEATHER RULES above are non-negotiable, including footwear. Archived pieces must be described only as the archive describes them - never invent construction details (sleeves, cuffs, neckline, fabric) for her own clothes. A not-in-archive piece is allowed only when the archive has no suitable option, with wardrobeId null and a note saying it is not in the archive.\n12) PAST FEEDBACK is a standing instruction: never repeat what she criticised (for example a belt that did not match).\n'+INSPIRATION_MATCH_RULE+'\n'+LOOK_DIVERSITY_RULE+'\n\nRespond ONLY in JSON:\n{"thinking":{"weather":"what the weather requires","layers":"layering plan","tipsUsed":["tips applied"],"feedbackUsed":["past feedback applied"],"inspiration":"which icon or inspiration used"},"options":[{"headline":"3-4 word poetic title","colorStory":"one sentence","pieces":[{"category":"Top","name":"vivid description","note":"optional","wardrobeId":"WARDROBE_ID or null"},{"category":"Bottom","name":"vivid description",'+bottomIdSchema+'}'+outerwearSchema+'],"stylistNote":"one tip","why":"one sentence: Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors the look), plus the weather decision and one tip or past feedback applied","lip":"lip color","edge":"one elevating detail","wardrobeGap":"missing piece she does not own, or empty string"},{"headline":"...","colorStory":"...","pieces":[...],"stylistNote":"...","why":"...","lip":"...","edge":"...","wardrobeGap":""}]}';
   try{
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();
@@ -1959,13 +2128,13 @@ async function _doCompose(extra,anchorPiece){
     catch(pe){throw new Error('Could not read AI reply ('+pe.message+'). stop_reason='+data.stop_reason+', length='+rawText.length+', start: '+rawText.slice(0,150)+' ... end: '+rawText.slice(-150));}
     var thinkObj=null;try{thinkObj=JSON.parse(cleanText).thinking||null;}catch(e2){}
     window._lastThinking=thinkObj;console.log('AI thinking:',thinkObj);
-    var compatCtx={weather:selectedWeatherStyle,extraNotes:extra,outerwearIds:outerwearItems.map(function(p){return p.id;})};
+    var compatCtx={weather:selectedWeatherStyle,extraNotes:extra,outerwearIds:outerwearItems.map(function(p){return p.id;}),anchorId:anchorPiece?anchorPiece.id:null};
     var compatViolations=validateStyleOptions(currentOptions,compatCtx);
     if(compatViolations.length){
       console.warn('Style compatibility violations, asking the AI again:',compatViolations);
       try{
         var violationText=compatViolations.map(function(v){return '- '+v.message;}).join('\n');
-        var res2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:cleanText},{role:'user',content:'Your looks break these non-negotiable compatibility rules:\n'+violationText+'\nRewrite BOTH looks fixing every violation. Keep what works. A dress never gets a Top/Bottom unless explicitly requested or a pinafore/jumper dress; one pattern/statement at a time; rain/cold shoes are closed toe and closed heel; cold looks must include outerwear (archived by exact WARDROBE_ID if available, otherwise a not-in-archive coat with wardrobeId null); never invent details about her archived clothes. Respond ONLY in the same JSON format, including wardrobeGap.'}]})});
+        var res2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:cleanText},{role:'user',content:'Your looks break these non-negotiable compatibility rules:\n'+violationText+'\nRewrite BOTH looks fixing every violation. Keep what works. A dress never gets a Top/Bottom unless explicitly requested or a pinafore/jumper dress; one pattern/statement at a time; rain/cold shoes are closed toe and closed heel; cold looks must include outerwear (archived by exact WARDROBE_ID if available, otherwise a not-in-archive coat with wardrobeId null); never invent details about her archived clothes. Keep each look based on its saved inspiration (INSPO-n) where one was used, and keep naming it in the why line. LOOK DIVERSITY: the two looks must be genuinely different outfits — only the anchor piece (Piece mode) may repeat, tops must differ in BOTH color and type/silhouette (two black tanks are the same choice), and layer/outerwear, shoes, formula and mood must differ; if the archive truly lacks alternatives, say so in why/wardrobeGap instead of cloning Look 1. Respond ONLY in the same JSON format, including wardrobeGap.'}]})});
         var d2=await res2.json();
         if(d2.content){
           var t2=d2.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
