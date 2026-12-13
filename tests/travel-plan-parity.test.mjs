@@ -39,7 +39,7 @@ test('parity rules carry weather, compatibility, archive truth, capsule-not-clon
   assert.match(PARITY_RULES_BLOCK, /never fabricate an ID/);
   assert.match(PARITY_RULES_BLOCK, /NOT IN ARCHIVE/);
   assert.match(PARITY_RULES_BLOCK, /CAPSULE, NOT CLONES/);
-  assert.match(PARITY_RULES_BLOCK, /state your assumption in the why line; never invent a forecast/);
+  assert.match(PARITY_RULES_BLOCK, /TYPICAL CLIMATE/); assert.match(PARITY_RULES_BLOCK, /never present an assumption as a forecast/);
   assert.match(PARITY_RULES_BLOCK, /Based on your saved inspiration INSPO-n/);
 });
 

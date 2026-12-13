@@ -826,6 +826,17 @@ button{cursor:pointer}
           </div>
           <div class="toggle" id="travel-archive-toggle" onclick="toggleTravelArchiveOnly()" style="background:#000"><div class="toggle-knob" id="travel-archive-toggle-knob" style="left:24px"></div></div>
         </div>
+        <div style="margin-bottom:20px">
+          <div class="section-label">Weather <span style="font-size:12px;color:#999;font-weight:400;letter-spacing:0.1em;text-transform:none;font-style:italic">&#8212; Auto uses forecast, or typical climate if too far ahead</span></div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px">
+            <button class="tag-btn active" id="twx-auto" onclick="selectTravelWeather('Auto',this)">Auto</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Hot',this)">Hot</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Warm',this)">Warm</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Mild',this)">Mild</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Cold',this)">Cold</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Rainy',this)">Rainy</button>
+          </div>
+        </div>
         <div id="travel-weather-status" style="display:none;font-size:15px;color:#555;font-style:italic;margin-bottom:16px;padding:12px 16px;background:#f5f5f5;border-left:3px solid #000;"></div>
         <button class="btn-primary" id="travel-plan-btn" onclick="planTravel()" disabled>Plan My Wardrobe</button>
         <div id="travel-error" style="display:none;margin-top:12px" class="feedback-msg error"></div>
@@ -2066,7 +2077,7 @@ var LOOK_DIVERSITY_RULE = '14) LOOK DIVERSITY (non-negotiable): Look 1 and Look 
 // is good capsule packing; identical full outfits are not.
 var PARITY_RULES_BLOCK = [
   'PARITY RULES (non-negotiable, same protections as Style Me):',
-  '- WEATHER: use the weather given for this trip/event. If no forecast/weather is given, state your assumption in the why line; never invent a forecast. Cold/Rain/Winter: EVERY outfit includes Outerwear (coat/trench/jacket/cardigan OVER everything, archived by exact ID if available, otherwise labelled NOT IN ARCHIVE with wardrobeId null - her coats exist but are not photographed yet). Footwear closed toe AND closed heel with grip (boots, loafers, closed pumps); no slingbacks, sandals, open heels or ballet flats in rain/cold. A maxi hem must clear wet ground; no dragging hem or hem tape. Mild: include a light layer unless already layered.',
+  '- WEATHER: use the weather given for this trip/event. If no forecast is available (e.g. trip too far ahead), use the TYPICAL CLIMATE for that destination in that month/period and label it an assumption, e.g. \'Assuming typical January weather in X: warm days, mild evenings, low rain - tell me if that is wrong\'; never present an assumption as a forecast. If she selected a weather profile herself, that overrides any assumption. Cold/Rain/Winter: EVERY outfit includes Outerwear (coat/trench/jacket/cardigan OVER everything, archived by exact ID if available, otherwise labelled NOT IN ARCHIVE with wardrobeId null - her coats exist but are not photographed yet). Footwear closed toe AND closed heel with grip (boots, loafers, closed pumps); no slingbacks, sandals, open heels or ballet flats in rain/cold. A maxi hem must clear wet ground; no dragging hem or hem tape. Mild: include a light layer unless already layered.',
   '- COMPATIBILITY: a Dress is a complete outfit. NEVER combine a dress with a Top or Bottom, and never layer a blouse/shirt/top under or over a dress, unless her notes explicitly ask for that layering or it is explicitly a pinafore/jumper dress designed for layering. Dress goes in the "top" slot with bottom empty; warmth from outerwear OVER the dress, tights, closed shoes/boots.',
   '- ONE STATEMENT AT A TIME: one printed/embellished/lace/stone/studded piece per outfit, everything else quiet and solid. Never competing patterns (floral + stripes, check + stripes).',
   '- ARCHIVE TRUTH: describe archived pieces ONLY as the archive describes them; never invent construction details (sleeves, cuffs, neckline, fabric). Copy exact IDs from the list; never fabricate an ID. A not-in-archive piece has wardrobeId null and its name/note says NOT IN ARCHIVE.',
@@ -2148,6 +2159,56 @@ function parityRetryInstruction(violations){
   return 'Your outfits break these non-negotiable parity rules:\n'+violations.map(function(v){return '- '+v.message;}).join('\n')+'\nRewrite the WHOLE plan fixing every violation, keeping what works. A dress never gets a Top/Bottom (dress in top slot, bottom empty) unless explicitly requested or a pinafore/jumper dress; one pattern/statement at a time; rain/cold shoes closed toe AND closed heel; cold/rain outfits include outerwear (archived by exact ID if available, otherwise NOT IN ARCHIVE with wardrobeId null); never invent details about her archived clothes or fabricate IDs. Tops unique per day/event; bottoms/outerwear/shoes may repeat as capsule pieces, but no identical full outfit repeated without a capsule rationale in why. Keep each outfit based on its saved inspiration (INSPO-n) where one was used and keep naming it in the why line. Respond ONLY in the same JSON format, including why and wardrobeGap per outfit.';
 }
 // PARITY-END
+
+// CLIMATE-BATCH-START
+// No-forecast climate assumption + Travel batching (Isabella test 2026-12-13:
+// January trip, no forecast, day+evening looks truncated at max_tokens).
+function climateProfileFromTemps(avgMax,rainyRatio){
+  var base=avgMax>=29?'Hot':avgMax>=23?'Warm':avgMax>=15?'Mild':avgMax>=7?'Cold':'Winter';
+  if(rainyRatio>0.4&&(base==='Cold'||base==='Winter'||base==='Mild'))return 'Cold/Rain';
+  if(rainyRatio>0.4)return base+' with frequent rain';
+  return base;
+}
+function weatherOverrideProfile(val){
+  return {'Hot':'Warm to Hot','Warm':'Warm','Mild':'Mild','Cold':'Cold','Rainy':'Cold/Rain'}[val]||'';
+}
+function climateAssumptionText(destination,monthName,profile,avgMin,avgMax){
+  return 'No forecast available that far ahead. Assuming typical '+monthName+' weather in '+destination+': '+profile+(avgMax!=null?', about '+avgMin+'\u00B0\u2013'+avgMax+'\u00B0C':'')+' (based on past years, not a forecast) \u2014 tap a weather option above if that is wrong.';
+}
+function travelBatchSize(tripDays,extra){
+  var evening=/evening|dinner|night/i.test(extra||'');
+  if(tripDays<=2)return tripDays;
+  return evening?2:3;
+}
+function chunkTripDays(tripDays,size){
+  var chunks=[];for(var i=1;i<=tripDays;i+=size)chunks.push([i,Math.min(tripDays,i+size-1)]);return chunks;
+}
+function isTruncatedAiResponse(data,rawText){
+  if(data&&data.stop_reason==='max_tokens')return true;
+  try{JSON.parse(rawText);return false;}catch(e){return true;}
+}
+function usedPiecesSummary(outfits){
+  var tops=[],bottoms=[],shoes=[];
+  (outfits||[]).forEach(function(d){var o=d.outfit||{};
+    if(o.top&&o.top.name)tops.push(o.top.name);
+    if(o.bottom&&o.bottom.name)bottoms.push(o.bottom.name);
+    if(o.shoes&&o.shoes.name)shoes.push(o.shoes.name);});
+  return {tops:tops,bottoms:bottoms,shoes:shoes};
+}
+function mergeTravelResults(parts){
+  var merged={tripTitle:'',weatherSummary:'',packingPhilosophy:'',outfits:[],packingList:{tops:[],bottoms:[],shoes:[],outerwear:[],accessories:[],extras:[]}};
+  (parts||[]).forEach(function(r){if(!r)return;
+    if(!merged.tripTitle&&r.tripTitle)merged.tripTitle=r.tripTitle;
+    if(!merged.weatherSummary&&r.weatherSummary)merged.weatherSummary=r.weatherSummary;
+    if(!merged.packingPhilosophy&&r.packingPhilosophy)merged.packingPhilosophy=r.packingPhilosophy;
+    merged.outfits=merged.outfits.concat(r.outfits||[]);
+    Object.keys(merged.packingList).forEach(function(k){
+      ((r.packingList||{})[k]||[]).forEach(function(item){
+        var clean=String(item).replace(/\[ID:[^\]]+\]\s*/g,'').trim();
+        if(clean&&merged.packingList[k].indexOf(clean)<0)merged.packingList[k].push(clean);});});});
+  return merged;
+}
+// CLIMATE-BATCH-END
 
 async function _doCompose(extra,anchorPiece){
   // Fetch metadata only — no images — same pattern as gallery to avoid timeout
@@ -3176,7 +3237,8 @@ async function saveEditItem(){
 }
 
 // ── TRAVEL ════════════════════════════════════════════════
-var travelType=null,travelLuggage=null;
+var travelType=null,travelLuggage=null,travelWeatherOverride='Auto';
+function selectTravelWeather(val,btn){travelWeatherOverride=val;document.querySelectorAll('#tab-travel .tag-btn').forEach(function(b){if(['Auto','Hot','Warm','Mild','Cold','Rainy'].indexOf(b.textContent.trim())>=0)b.classList.remove('active');});if(btn)btn.classList.add('active');}
 function selectTravelTag(type,val,btn){
   var colors={Tourism:'#4A7A5A',Work:'#2E3F6F','Work + Tourism':'#4A4A6A','Event / Wedding':'#6B2D3E','Hand luggage only':'#555','Carry-on':'#3A3530','Checked bag':'#4A5A7A','No limit':'#4A7A5A'};
   var grid=type==='type'?document.querySelectorAll('[id^="ttype-"]'):document.querySelectorAll('[id^="tlug-"]');
@@ -3326,21 +3388,53 @@ document.addEventListener('DOMContentLoaded',function(){
   var today=new Date().toISOString().split('T')[0];var df=document.getElementById('travel-date-from');var dt=document.getElementById('travel-date-to');if(df)df.min=today;if(dt)dt.min=today;
 });
 async function fetchTripWeather(destination,dateFrom,dateTo){
-  var statusEl=document.getElementById('travel-weather-status');statusEl.style.display='block';statusEl.textContent='Fetching weather for '+destination+'...';
+  var statusEl=document.getElementById('travel-weather-status');statusEl.style.display='block';
+  if(travelWeatherOverride&&travelWeatherOverride!=='Auto'){
+    var prof=weatherOverrideProfile(travelWeatherOverride);
+    statusEl.textContent='Weather set by you: '+travelWeatherOverride+'. Planning for '+prof+' conditions.';
+    return {location:destination,weatherProfile:prof,assumed:true,source:'selected',rainyDays:0};
+  }
+  statusEl.textContent='Fetching weather for '+destination+'...';
+  var lat,lon,name,country;
   try{
     var geoRes=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(destination)+'&count=1&language=en&format=json');
     var geoData=await geoRes.json();if(!geoData.results||!geoData.results.length)throw new Error('Location not found');
-    var lat=geoData.results[0].latitude,lon=geoData.results[0].longitude,name=geoData.results[0].name,country=geoData.results[0].country;
+    lat=geoData.results[0].latitude;lon=geoData.results[0].longitude;name=geoData.results[0].name;country=geoData.results[0].country;
     var forecastRes=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode&timezone=auto&start_date='+dateFrom+'&end_date='+dateTo);
-    var forecastData=await forecastRes.json();var daily=forecastData.daily;if(!daily||!daily.time||!daily.time.length)throw new Error('No forecast available');
+    var forecastData=await forecastRes.json();var daily=forecastData.daily;if(!daily||!daily.time||!daily.time.length||daily.temperature_2m_max[0]==null)throw new Error('No forecast available');
     var temps=daily.temperature_2m_max,minTemps=daily.temperature_2m_min,precips=daily.precipitation_sum;
     var avgMax=Math.round(temps.reduce(function(a,b){return a+b;},0)/temps.length);var avgMin=Math.round(minTemps.reduce(function(a,b){return a+b;},0)/minTemps.length);
     var rainyDays=precips.filter(function(p){return p>2;}).length;var maxTemp=Math.round(Math.max.apply(null,temps)),minTemp=Math.round(Math.min.apply(null,minTemps));
     var weatherProfile=avgMax>=26?'Warm to Hot':avgMax>=18?'Mild to Warm':avgMax>=10?'Cool to Mild':'Cold';
     if(rainyDays>daily.time.length/2)weatherProfile+=' with frequent rain';else if(rainyDays>0)weatherProfile+=' with '+rainyDays+' rainy day'+(rainyDays>1?'s':'');
-    var summary={location:name+', '+country,lat:lat,lon:lon,days:daily.time.length,avgMax:avgMax,avgMin:avgMin,maxTemp:maxTemp,minTemp:minTemp,rainyDays:rainyDays,weatherProfile:weatherProfile,dailyData:daily};
+    var summary={location:name+', '+country,lat:lat,lon:lon,days:daily.time.length,avgMax:avgMax,avgMin:avgMin,maxTemp:maxTemp,minTemp:minTemp,rainyDays:rainyDays,weatherProfile:weatherProfile,dailyData:daily,source:'forecast'};
     statusEl.textContent='\uD83D\uDCCD '+name+', '+country+' \u00B7 '+summary.days+' days \u00B7 '+avgMin+'\u00B0\u2013'+avgMax+'\u00B0C avg \u00B7 '+weatherProfile;return summary;
-  }catch(e){statusEl.textContent='Could not fetch weather: '+e.message+'. Proceeding without forecast.';return null;}
+  }catch(e){
+    // No forecast (usually dates beyond forecast range): use typical
+    // climate from the same dates in past years, labelled as assumption.
+    try{
+      if(lat==null)throw e;
+      var months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+      var monthName=months[new Date(dateFrom+'T12:00:00').getMonth()];
+      var allMax=[],allMin=[],rainy=0,total=0;
+      for(var yr=1;yr<=3;yr++){
+        var shift=function(d){var dt=new Date(d+'T12:00:00');dt.setFullYear(dt.getFullYear()-yr);return dt.toISOString().split('T')[0];};
+        var ar=await fetch('https://archive-api.open-meteo.com/v1/archive?latitude='+lat+'&longitude='+lon+'&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&start_date='+shift(dateFrom)+'&end_date='+shift(dateTo));
+        var ad=await ar.json();var dd=ad.daily;if(!dd||!dd.time)continue;
+        dd.temperature_2m_max.forEach(function(v,i){if(v!=null){allMax.push(v);allMin.push(dd.temperature_2m_min[i]);total++;if(dd.precipitation_sum[i]>2)rainy++;}});
+      }
+      if(!allMax.length)throw new Error('No climate history');
+      var cAvgMax=Math.round(allMax.reduce(function(a,b){return a+b;},0)/allMax.length);
+      var cAvgMin=Math.round(allMin.reduce(function(a,b){return a+b;},0)/allMin.length);
+      var cProfile=climateProfileFromTemps(cAvgMax,total?rainy/total:0);
+      var assumption=climateAssumptionText(name+', '+country,monthName,cProfile,cAvgMin,cAvgMax);
+      statusEl.textContent=assumption;
+      return {location:name+', '+country,lat:lat,lon:lon,avgMax:cAvgMax,avgMin:cAvgMin,maxTemp:cAvgMax,minTemp:cAvgMin,rainyDays:Math.round(rainy/3),weatherProfile:cProfile,assumed:true,source:'climate',assumption:assumption};
+    }catch(e2){
+      statusEl.textContent='Could not fetch weather for '+destination+'. I will assume the typical climate for your dates and say so in the plan \u2014 or tap a weather option above to set it yourself.';
+      return {location:destination,weatherProfile:'',assumed:true,source:'model-climate',rainyDays:0};
+    }
+  }
 }
 async function planTravel(){
   var btn=document.getElementById('travel-plan-btn');
@@ -3382,7 +3476,7 @@ async function planTravel(){
     return '[ID:'+o.id+'] '+(cat?'['+cat.toUpperCase()+'] ':'')+name;
   }).join('\n');
   var looksList=looks.map(function(o){var desc=o.description||'';try{var p=JSON.parse(desc);desc=p.description||desc;}catch(e){}return '[ID:'+o.id+'] '+o.occasion+' look: '+desc.slice(0,80);}).join('\n');
-  var weatherContext=weather?'WEATHER: '+weather.weatherProfile+' ('+weather.minTemp+'\u00B0\u2013'+weather.maxTemp+'\u00B0C, '+weather.rainyDays+' rainy days)':'No forecast available - do not invent one; state your weather assumption in each why line and pack a layer that covers a change.';
+  var weatherContext=weather&&weather.weatherProfile?('WEATHER'+(weather.assumed?' (ASSUMPTION, not a forecast)':'')+': '+weather.weatherProfile+(weather.maxTemp!=null?' ('+weather.minTemp+'\u00B0\u2013'+weather.maxTemp+'\u00B0C)':'')+(weather.assumption?' '+weather.assumption:'')+' Plan outfits for this profile; if it is warm/hot do NOT force outerwear, if cold/rainy outerwear and closed shoes are mandatory.'):'No forecast available: assume the TYPICAL CLIMATE for '+destination+' in this period from your knowledge, state that assumption clearly in weatherSummary (never as a forecast), and plan for it.';
   // Per-category counts for threshold logic
   var catCounts={top:0,bottom:0,shoes:0,outerwear:0,accessories:0};
   relevantPieces.forEach(function(p){
@@ -3416,31 +3510,51 @@ async function planTravel(){
     var recentWorn=wt.filter(function(e){return e.ts>cutoff;}).map(function(e){return e.name||e.id;}).filter(Boolean);
     if(recentWorn.length)wornTopsContext='\n\nRECENTLY WORN (avoid repeating in this trip):\n'+recentWorn.join(', ');
   }catch(e){}
-  var prompt='Plan a complete trip wardrobe for Isabella.\n\nDESTINATION: '+destination+'\nDATES: '+dateFrom+' to '+dateTo+' ('+tripDays+' days)\nTRIP TYPE: '+(effectiveTravelType||'Not specified')+'\nLUGGAGE: '+(effectiveTravelLuggage||'Not specified')+'\n'+weatherContext+'\n'+(extra?'SPECIFIC EVENTS: '+extra:'')+'\n\n'+travelArchiveInstruction+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None catalogued yet')+'\n\nHER FULL LOOKS:\n'+(looksList||'None yet')+'\n\n'+STYLE_PROFILE_BLOCK+inspoOutfitContext+'\n\n'+(tipsStr?'HER STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornTopsContext+'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE+'\n\nCRITICAL RULES:\n- NEVER repeat the same top across multiple days. Each top appears ONCE in the entire trip.\n- Bottoms may repeat (max 2-3 times for a long trip). She has '+catCounts.bottom+' bottoms in archive — ALWAYS include a bottom for every non-dress day. A missing bottom is an error.\n- [DRESS] pieces are complete outfits — use in "top" slot, leave bottom empty. NEVER put a dress in the bottom slot.\n- Choose pieces appropriate for the actual weather temperature — wool in warm/hot weather is wrong.\n- The "bottom" slot MUST be filled for every day that does not use a dress.\n- VARIETY: Use a wide range of different pieces. Do not repeat the same combinations you may have suggested before.\n\nTASK: Day-by-day outfits + packing list. Maximize piece reuse for bottoms/outerwear. Every top is unique.\n\nIMPORTANT: In packingList use clean item names only - NO [ID:xxx] prefixes.\n\nRespond ONLY in JSON:\n{"tripTitle":"evocative name","weatherSummary":"one sentence","packingPhilosophy":"one sentence","outfits":[{"day":"Day 1 - Mon 2 Jun","occasion":"Tourism / Evening dinner","outfit":{"top":{"name":"",'+travelTopId+'},"bottom":{"name":"",'+travelBotId+'},"shoes":{"name":"",'+travelShoesId+'},"outerwear":{"name":"",'+travelOutId+'},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":"","why":"Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors the day), plus weather decision","wardrobeGap":"missing piece or empty string"},...],"packingList":{"tops":["clean item name"],"bottoms":["clean item name"],"shoes":["clean item name"],"outerwear":["clean item name"],"accessories":["clean item name"],"extras":["clean item name"]}}';
-  try{
+  var promptHead='Plan a complete trip wardrobe for Isabella.\n\nDESTINATION: '+destination+'\nDATES: '+dateFrom+' to '+dateTo+' ('+tripDays+' days)\nTRIP TYPE: '+(effectiveTravelType||'Not specified')+'\nLUGGAGE: '+(effectiveTravelLuggage||'Not specified')+'\n'+weatherContext+'\n'+(extra?'SPECIFIC EVENTS: '+extra:'')+'\n\n'+travelArchiveInstruction+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None catalogued yet')+'\n\nHER FULL LOOKS:\n'+(looksList||'None yet')+'\n\n'+STYLE_PROFILE_BLOCK+inspoOutfitContext+'\n\n'+(tipsStr?'HER STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornTopsContext+'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE+'\n\nCRITICAL RULES:\n- NEVER repeat the same top across multiple days. Each top appears ONCE in the entire trip.\n- Bottoms may repeat (max 2-3 times for a long trip). She has '+catCounts.bottom+' bottoms in archive — ALWAYS include a bottom for every non-dress day. A missing bottom is an error.\n- [DRESS] pieces are complete outfits — use in "top" slot, leave bottom empty. NEVER put a dress in the bottom slot.\n- Choose pieces appropriate for the actual weather temperature — wool in warm/hot weather is wrong.\n- The "bottom" slot MUST be filled for every day that does not use a dress.\n- VARIETY: Use a wide range of different pieces. Do not repeat the same combinations you may have suggested before.';
+
+  var eveningLooks=/evening|dinner|night/i.test(extra||'');
+  var buildBatchPrompt=function(range,used,compact){
+    var usedCtx=used&&used.tops.length?'\n\nALREADY USED IN EARLIER DAYS OF THIS TRIP (capsule consistency): tops already worn, NEVER repeat: '+used.tops.join(', ')+'. Bottoms already packed, prefer reusing: '+(used.bottoms.join(', ')||'none')+'. Shoes already packed, prefer reusing: '+(used.shoes.join(', ')||'none')+'.':'';
+    return promptHead+usedCtx+'\n\nTASK: Plan ONLY Day '+range[0]+(range[1]>range[0]?' to Day '+range[1]:'')+' of this '+tripDays+'-day trip'+(eveningLooks?' - TWO outfits per day (one day look, one evening look), so '+(2*(range[1]-range[0]+1))+' outfits in this batch, labelled "Day N - Day" and "Day N - Evening"':' - one outfit per day, '+(range[1]-range[0]+1)+' outfits in this batch')+'. Maximize piece reuse for bottoms/outerwear. Every top is unique across the whole trip. COMPACT OUTPUT: why max '+(compact?'12':'25')+' words, stylistNote max '+(compact?'0':'15')+' words'+(compact?' (leave stylistNote and accessories empty)':'')+', piece names short. packingList: only pieces used in THIS batch, clean names, no [ID:xxx] prefixes.\n\nRespond ONLY in JSON:\n{"tripTitle":"evocative name","weatherSummary":"one sentence'+(weather&&weather.assumed?' stating the climate assumption, not a forecast':'')+'","packingPhilosophy":"one sentence","outfits":[{"day":"Day 1","occasion":"Tourism / Evening dinner","outfit":{"top":{"name":"",'+travelTopId+'},"bottom":{"name":"",'+travelBotId+'},"shoes":{"name":"",'+travelShoesId+'},"outerwear":{"name":"",'+travelOutId+'},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":"","why":"Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors the day), plus weather decision","wardrobeGap":"missing piece or empty string"}],"packingList":{"tops":["clean item name"],"bottoms":["clean item name"],"shoes":["clean item name"],"outerwear":["clean item name"],"accessories":["clean item name"],"extras":["clean item name"]}}';
+  };
+  var callTravelBatch=async function(range,used,compact){
+    var prompt=buildBatchPrompt(range,used,compact);
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();if(!res.ok)throw new Error(data.error||JSON.stringify(data));
-    var rawText=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
-    var result;
-    try{result=JSON.parse(rawText);}catch(parseErr){
-      // Try to salvage truncated JSON by closing open structures
-      var fixed=rawText;
-      // Count unclosed braces/brackets and close them
-      var opens=0;var arr=0;
-      for(var ci=0;ci<fixed.length;ci++){if(fixed[ci]==='{')opens++;else if(fixed[ci]==='}')opens--;else if(fixed[ci]==='[')arr++;else if(fixed[ci]===']')arr--;}
-      // Close last incomplete string if needed
-      if(fixed.lastIndexOf('"')%2!==0)fixed+='"';
-      // Close incomplete object fields
-      if(fixed.charAt(fixed.length-1)===',')fixed=fixed.slice(0,-1);
-      while(arr>0){fixed+=']';arr--;}
-      while(opens>0){fixed+='}';opens--;}
-      try{result=JSON.parse(fixed);}catch(e2){throw new Error('Response was cut off (too long). Try fewer days or turn off Archive Only.');}
+    var rawText=(data.content||[]).map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
+    if(isTruncatedAiResponse(data,rawText)){
+      // Automatic recovery: split the batch, never just error.
+      if(range[1]>range[0]){
+        var mid=Math.floor((range[0]+range[1])/2);
+        var first=await callTravelBatch([range[0],mid],used,compact);
+        var usedAfter=usedPiecesSummary((used&&used._outfits||[]).concat(first.outfits||[]));
+        usedAfter._outfits=(used&&used._outfits||[]).concat(first.outfits||[]);
+        var second=await callTravelBatch([mid+1,range[1]],usedAfter,compact);
+        return mergeTravelResults([first,second]);
+      }
+      if(!compact)return callTravelBatch(range,used,true);
+      throw new Error('The plan kept getting cut off. Your trip details are still here - tap Plan My Wardrobe to try again.');
     }
+    return JSON.parse(rawText);
+  };
+  var prompt=buildBatchPrompt([1,tripDays],null,false);
+  try{
+    btn.textContent='Planning your wardrobe...';
+    var chunks=chunkTripDays(tripDays,travelBatchSize(tripDays,extra));
+    var parts=[],accumulated=[];
+    for(var ci2=0;ci2<chunks.length;ci2++){
+      btn.textContent='Planning days '+chunks[ci2][0]+(chunks[ci2][1]>chunks[ci2][0]?'\u2013'+chunks[ci2][1]:'')+' of '+tripDays+'...';
+      var usedSoFar=usedPiecesSummary(accumulated);usedSoFar._outfits=accumulated;
+      var part=await callTravelBatch(chunks[ci2],usedSoFar,false);
+      parts.push(part);accumulated=accumulated.concat(part.outfits||[]);
+    }
+    var result=mergeTravelResults(parts);
+    var rawText=JSON.stringify(result);
     // Parity validator: silent retry once, then deterministic repair.
     try{
       var travelEntries=function(res){return (res.outfits||[]).map(function(d,i){return {label:d.day||('Day '+(i+1)),outfit:d.outfit||{},weather:weather?weather.weatherProfile:'',notes:extra,why:d.why||'',stylistNote:d.stylistNote||'',wardrobeGap:d.wardrobeGap||''};});};
       var travelViolations=validateParityEntries(travelEntries(result));
-      if(travelViolations.length){
+      if(travelViolations.length&&(result.outfits||[]).length<=4){
         console.warn('Travel parity violations, asking the AI again:',travelViolations);
         try{
           var tres2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:rawText},{role:'user',content:parityRetryInstruction(travelViolations)}]})});
@@ -3454,6 +3568,10 @@ async function planTravel(){
           repairedDays.forEach(function(en,i){if(result.outfits[i]){result.outfits[i].outfit=en.outfit;result.outfits[i].wardrobeGap=en.wardrobeGap;}});
         }
       }
+      if(travelViolations.length&&(result.outfits||[]).length>4){
+        var repairedBig=repairParityEntries(travelEntries(result));
+        repairedBig.forEach(function(en,i){if(result.outfits[i]){result.outfits[i].outfit=en.outfit;result.outfits[i].wardrobeGap=en.wardrobeGap;}});
+      }
     }catch(ve){console.warn('Travel parity validation skipped',ve);}
     window._travelFeedbackContext={destination:destination,weather:weather,tripDays:tripDays,travelType:travelType,travelLuggage:travelLuggage};
     window._lastTravelResult=result;
@@ -3463,7 +3581,7 @@ async function planTravel(){
 }
 function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather){
   // Fix day labels using actual dates
-  if(result.outfits&&dateFrom){
+  if(result.outfits&&dateFrom&&result.outfits.length<=tripDays){
     var days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
     var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     result.outfits.forEach(function(day,i){
@@ -3476,7 +3594,7 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
   document.getElementById('travel-result-title').textContent=result.tripTitle||'Your Trip Wardrobe';
   var allOutfits=window._lastOutfits||[];var html='';
   html+='<div style="background:#f5f5f5;border-left:3px solid #000;padding:18px 20px;margin-bottom:28px">';
-  if(weather)html+='<div style="font-size:15px;font-weight:700;color:#000;margin-bottom:6px">'+weather.weatherProfile+'</div>';
+  if(weather&&weather.weatherProfile)html+='<div style="font-size:15px;font-weight:700;color:#000;margin-bottom:6px">'+weather.weatherProfile+(weather.assumed?' (assumed typical climate, not a forecast)':'')+'</div>';if(result.weatherSummary)html+='<div style="font-size:15px;color:#444;font-style:italic;margin-bottom:6px">'+result.weatherSummary+'</div>';
   html+='<div style="font-size:15px;color:#444;font-style:italic;line-height:1.6">'+(result.packingPhilosophy||'')+'</div></div>';
   if(result.outfits&&result.outfits.length){
     html+='<div class="section-label" style="margin-bottom:18px">Day by Day</div>';
