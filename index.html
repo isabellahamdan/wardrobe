@@ -2023,7 +2023,7 @@ function isArchivedOuterwearDescription(description){
 // saves (past year weighted) + Wardrobe archive colors. She corrected an
 // earlier neutral-palette reading: she likes colors.
 var STYLE_PROFILE_BLOCK = [
-  "ISABELLA'S STYLE PROFILE (Style Me only; where this conflicts with the general profile, this wins):",
+  "ISABELLA'S STYLE PROFILE (where this conflicts with the general profile, this wins):",
   '- Black is her real base; build on it with real color she owns: green/olive, red, burgundy/wine, pink, blue, floral. Neutrals (white, beige, brown) ground an outfit, they are not the outfit. Do not default to all-neutral looks.',
   '- Long lines (wide-leg, midi/maxi) with a defined waist when volume is present (tuck, belt, fitted top).',
   '- Formulas she saves: structured layer (blazer/coat/trench/cardigan) + shirt or blouse + tailored trousers or jeans; dress as a complete outfit with a coat/cardigan OVER it; long skirt + fitted/tucked top; elevated basics with one color piece.',
@@ -2058,6 +2058,96 @@ function buildInspirationOutfitContext(rows){
 var INSPIRATION_MATCH_RULE = '13) INSPIRATION MATCHING: compare HER SAVED INSPIRATION OUTFITS with her archive. When she owns pieces similar to an inspiration outfit (same kind of piece, color family, silhouette or formula), build that look on the inspiration: recreate its formula using her actual similar pieces by exact WARDROBE_ID, adapting colors/details to what she owns. Name it in that look\'s "why" line, e.g. "Based on your saved inspiration INSPO-3: <short description>". Prefer the most recent matching inspiration. If a key element of the inspiration has no similar archive piece, keep the rest of the formula, label that element NOT IN ARCHIVE (wardrobeId null) or put it in wardrobeGap; never invent an archive piece or description to force a match. Inspiration never overrides compatibility, weather, or past-feedback rules.';
 var LOOK_DIVERSITY_RULE = '14) LOOK DIVERSITY (non-negotiable): Look 1 and Look 2 must be genuinely different outfits, not variations of one outfit. In Piece mode ONLY the anchor piece may repeat; in general Style Me no piece repeats. Different top in BOTH color and type/silhouette (white shirt vs black knit vs colorful blouse; two black tanks are the SAME choice, not two looks), different layer/outerwear, different shoes where the archive allows, different formula/inspiration basis and mood (e.g. one polished, one relaxed or colorful). Before answering, compare the two looks piece by piece; if swapping a near-identical top is the only difference, rebuild Look 2. If the archive truly lacks alternatives, make the looks as different as possible and say so honestly in why/wardrobeGap rather than presenting a clone as a second option.';
 // STYLE-INSPO-END
+
+// PARITY-START
+// Travel / Plan Ahead parity with Style Me (Isabella approved 2026-12-13).
+// Same weather, compatibility, profile and inspiration protections,
+// adapted: repeating versatile bottoms/outerwear/shoes across trip days
+// is good capsule packing; identical full outfits are not.
+var PARITY_RULES_BLOCK = [
+  'PARITY RULES (non-negotiable, same protections as Style Me):',
+  '- WEATHER: use the weather given for this trip/event. If no forecast/weather is given, state your assumption in the why line; never invent a forecast. Cold/Rain/Winter: EVERY outfit includes Outerwear (coat/trench/jacket/cardigan OVER everything, archived by exact ID if available, otherwise labelled NOT IN ARCHIVE with wardrobeId null - her coats exist but are not photographed yet). Footwear closed toe AND closed heel with grip (boots, loafers, closed pumps); no slingbacks, sandals, open heels or ballet flats in rain/cold. A maxi hem must clear wet ground; no dragging hem or hem tape. Mild: include a light layer unless already layered.',
+  '- COMPATIBILITY: a Dress is a complete outfit. NEVER combine a dress with a Top or Bottom, and never layer a blouse/shirt/top under or over a dress, unless her notes explicitly ask for that layering or it is explicitly a pinafore/jumper dress designed for layering. Dress goes in the "top" slot with bottom empty; warmth from outerwear OVER the dress, tights, closed shoes/boots.',
+  '- ONE STATEMENT AT A TIME: one printed/embellished/lace/stone/studded piece per outfit, everything else quiet and solid. Never competing patterns (floral + stripes, check + stripes).',
+  '- ARCHIVE TRUTH: describe archived pieces ONLY as the archive describes them; never invent construction details (sleeves, cuffs, neckline, fabric). Copy exact IDs from the list; never fabricate an ID. A not-in-archive piece has wardrobeId null and its name/note says NOT IN ARCHIVE.',
+  '- CAPSULE, NOT CLONES: repeating versatile bottoms, outerwear and shoes across days/events is GOOD packing. But tops are unique per day/event, outfits must vary (different top color AND type, different formula/mood), and never repeat an identical full outfit on another day/event unless the why line gives an explicit capsule rationale.',
+  '- WHY: every day/event outfit gets a "why" line: Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors it), plus the weather decision and one tip/feedback applied. Missing pieces go in "wardrobeGap".'
+].join('\n');
+function paritySlotPieces(outfit){
+  var o=outfit||{},pieces=[];
+  [['top','Top'],['bottom','Bottom'],['shoes','Shoes'],['outerwear','Outerwear'],['accessories','Accessories']].forEach(function(s){
+    var pc=o[s[0]];
+    if(!pc||!pc.name||!String(pc.name).trim())return;
+    var cat=s[1];
+    if(s[0]==='top'&&/\bdress\b/i.test(pc.name))cat='Dress';
+    pieces.push({category:cat,name:pc.name,note:pc.note||'',wardrobeId:pc.wardrobeId||null,_slot:s[0]});
+  });
+  return pieces;
+}
+function parityOutfitSignature(outfit){
+  var o=outfit||{};
+  return ['top','bottom'].map(function(k){
+    var pc=o[k]||{};
+    return styleNormId(pc.wardrobeId)||String(pc.name||'').toLowerCase().trim();
+  }).join('|');
+}
+function validateParityEntries(entries){
+  var violations=[];
+  (entries||[]).forEach(function(en,idx){
+    var opt={pieces:paritySlotPieces(en.outfit),why:en.why||'',wardrobeGap:en.wardrobeGap||''};
+    validateStyleOptions([opt],{weather:en.weather||'',extraNotes:en.notes||''}).forEach(function(v){
+      violations.push({entry:idx,code:v.code,message:(en.label||('Entry '+(idx+1)))+': '+v.message.replace(/^Look 1: /,'')});
+    });
+  });
+  for(var i=0;i<(entries||[]).length;i++){
+    for(var j=i+1;j<entries.length;j++){
+      var a=entries[i],b=entries[j];
+      var sigA=parityOutfitSignature(a.outfit),sigB=parityOutfitSignature(b.outfit);
+      var rationale=/capsule|repeat|reuse|packing/i.test(String(b.why||'')+' '+String(b.stylistNote||''));
+      if(sigA&&sigA===sigB&&sigA!=='|'&&!rationale){
+        violations.push({entry:j,code:'clone-outfit',message:(b.label||('Entry '+(j+1)))+' repeats the identical full outfit from '+(a.label||('Entry '+(i+1)))+' with no capsule rationale. Repeating versatile bottoms/outerwear/shoes is good packing, but change the top (color AND type) and formula, or state the capsule rationale in why.'});
+      }else{
+        var topA=(a.outfit&&a.outfit.top)||{},topB=(b.outfit&&b.outfit.top)||{};
+        var idA=styleNormId(topA.wardrobeId),idB=styleNormId(topB.wardrobeId);
+        var sameTop=(idA&&idB&&idA===idB)||(topA.name&&topB.name&&String(topA.name).toLowerCase().trim()===String(topB.name).toLowerCase().trim());
+        if(sameTop&&!/MUST START FROM THIS PIECE/i.test(String(b.notes||''))){
+          violations.push({entry:j,code:'repeated-top',message:(b.label||('Entry '+(j+1)))+' repeats the same top as '+(a.label||('Entry '+(i+1)))+'. Tops are unique per day/event; bottoms/outerwear/shoes may repeat as capsule pieces.'});
+        }
+      }
+    }
+  }
+  return violations;
+}
+function repairParityEntries(entries){
+  var repaired=(entries||[]).map(function(en){
+    var opt={pieces:paritySlotPieces(en.outfit),why:en.why||'',wardrobeGap:en.wardrobeGap||''};
+    var fixed=repairStyleOptions([opt],{weather:en.weather||'',extraNotes:en.notes||''})[0];
+    var outfit={};
+    ['top','bottom','shoes','outerwear','accessories'].forEach(function(k){outfit[k]={name:'',wardrobeId:null};});
+    (fixed.pieces||[]).forEach(function(pc){
+      var slot=pc._slot||(/dress/i.test(pc.category)?'top':String(pc.category||'').toLowerCase());
+      if(outfit[slot])outfit[slot]={name:pc.name,wardrobeId:pc.wardrobeId||null};
+    });
+    return Object.assign({},en,{outfit:outfit,wardrobeGap:fixed.wardrobeGap||en.wardrobeGap||''});
+  });
+  // Clone outfits that survived the retry: label honestly, never present
+  // an identical repeat as a fresh outfit.
+  for(var i=0;i<repaired.length;i++){
+    for(var j=i+1;j<repaired.length;j++){
+      var sigA=parityOutfitSignature(repaired[i].outfit),sigB=parityOutfitSignature(repaired[j].outfit);
+      var rationale=/capsule|repeat|reuse|packing/i.test(String(repaired[j].why||'')+' '+String(repaired[j].stylistNote||''));
+      if(sigA&&sigA===sigB&&sigA!=='|'&&!rationale){
+        var note='Wardrobe gap: this repeats the identical outfit from '+(repaired[i].label||('Entry '+(i+1)))+' with no capsule rationale; a genuinely different outfit needs a different top (color and type) from the archive.';
+        repaired[j].wardrobeGap=(repaired[j].wardrobeGap?repaired[j].wardrobeGap+' ':'')+note;
+      }
+    }
+  }
+  return repaired;
+}
+function parityRetryInstruction(violations){
+  return 'Your outfits break these non-negotiable parity rules:\n'+violations.map(function(v){return '- '+v.message;}).join('\n')+'\nRewrite the WHOLE plan fixing every violation, keeping what works. A dress never gets a Top/Bottom (dress in top slot, bottom empty) unless explicitly requested or a pinafore/jumper dress; one pattern/statement at a time; rain/cold shoes closed toe AND closed heel; cold/rain outfits include outerwear (archived by exact ID if available, otherwise NOT IN ARCHIVE with wardrobeId null); never invent details about her archived clothes or fabricate IDs. Tops unique per day/event; bottoms/outerwear/shoes may repeat as capsule pieces, but no identical full outfit repeated without a capsule rationale in why. Keep each outfit based on its saved inspiration (INSPO-n) where one was used and keep naming it in the why line. Respond ONLY in the same JSON format, including why and wardrobeGap per outfit.';
+}
+// PARITY-END
 
 async function _doCompose(extra,anchorPiece){
   // Fetch metadata only — no images — same pattern as gallery to avoid timeout
@@ -3266,9 +3356,11 @@ async function planTravel(){
   var outfitsResp=await sb.from('outfits').select('id,occasion,weather,description,photo_type,image_url').order('created_at',{ascending:false}).limit(300);
   var outfits=outfitsResp.data||[];var pieces=outfits.filter(function(o){return o.photo_type==='Individual Piece';});var looks=outfits.filter(function(o){return o.photo_type!=='Individual Piece';});
   window._lastOutfits=outfits;
-  var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(30);
-  var textTips=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'))&&(i.type==='text'||!i.type);});
+  var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(80);
+  var regularInspo=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'));});
+  var textTips=regularInspo.filter(function(i){return i.type==='text'||!i.type;});
   var tipsStr=textTips.map(function(i){return '- '+(i.ai_summary||(i.text_content||'').split('\n')[0]);}).filter(Boolean).slice(0,15).join('\n');
+  var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
   var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather').order('created_at',{ascending:false}).limit(60);
   var fbNotes=(fbResp.data||[]).filter(function(f){return f.feedback==='note'||f.feedback==='dislike';});
   var fbContext=fbNotes.length>0?'\n\nHER FEEDBACK & PREFERENCES (MANDATORY - read carefully):\n'+fbNotes.slice(0,20).map(function(f){return '- '+(f.reason||f.piece_name)+(f.weather?' [weather: '+f.weather+']':'');}).join('\n'):'';
@@ -3290,7 +3382,7 @@ async function planTravel(){
     return '[ID:'+o.id+'] '+(cat?'['+cat.toUpperCase()+'] ':'')+name;
   }).join('\n');
   var looksList=looks.map(function(o){var desc=o.description||'';try{var p=JSON.parse(desc);desc=p.description||desc;}catch(e){}return '[ID:'+o.id+'] '+o.occasion+' look: '+desc.slice(0,80);}).join('\n');
-  var weatherContext=weather?'WEATHER: '+weather.weatherProfile+' ('+weather.minTemp+'\u00B0\u2013'+weather.maxTemp+'\u00B0C, '+weather.rainyDays+' rainy days)':'No forecast available - plan for typical weather.';
+  var weatherContext=weather?'WEATHER: '+weather.weatherProfile+' ('+weather.minTemp+'\u00B0\u2013'+weather.maxTemp+'\u00B0C, '+weather.rainyDays+' rainy days)':'No forecast available - do not invent one; state your weather assumption in each why line and pack a layer that covers a change.';
   // Per-category counts for threshold logic
   var catCounts={top:0,bottom:0,shoes:0,outerwear:0,accessories:0};
   relevantPieces.forEach(function(p){
@@ -3298,7 +3390,7 @@ async function planTravel(){
     if(d.indexOf('| top |')>=0||d.indexOf('| top')>=0)catCounts.top++;
     else if(d.indexOf('| bottom |')>=0||d.indexOf('| bottom')>=0)catCounts.bottom++;
     else if(d.indexOf('| shoes |')>=0||d.indexOf('| shoes')>=0)catCounts.shoes++;
-    else if(d.indexOf('| outerwear |')>=0||d.indexOf('| outerwear')>=0)catCounts.outerwear++;
+    else if(d.indexOf('| outerwear |')>=0||d.indexOf('| outerwear')>=0||isArchivedOuterwearDescription(p.description))catCounts.outerwear++;
     else if(d.indexOf('| accessory |')>=0||d.indexOf('| bag |')>=0||d.indexOf('| jewellery |')>=0)catCounts.accessories++;
   });
   var travelArchiveInstruction;
@@ -3324,7 +3416,7 @@ async function planTravel(){
     var recentWorn=wt.filter(function(e){return e.ts>cutoff;}).map(function(e){return e.name||e.id;}).filter(Boolean);
     if(recentWorn.length)wornTopsContext='\n\nRECENTLY WORN (avoid repeating in this trip):\n'+recentWorn.join(', ');
   }catch(e){}
-  var prompt='Plan a complete trip wardrobe for Isabella.\n\nDESTINATION: '+destination+'\nDATES: '+dateFrom+' to '+dateTo+' ('+tripDays+' days)\nTRIP TYPE: '+(effectiveTravelType||'Not specified')+'\nLUGGAGE: '+(effectiveTravelLuggage||'Not specified')+'\n'+weatherContext+'\n'+(extra?'SPECIFIC EVENTS: '+extra:'')+'\n\n'+travelArchiveInstruction+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None catalogued yet')+'\n\nHER FULL LOOKS:\n'+(looksList||'None yet')+'\n\n'+(tipsStr?'HER STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornTopsContext+'\n\nCRITICAL RULES:\n- NEVER repeat the same top across multiple days. Each top appears ONCE in the entire trip.\n- Bottoms may repeat (max 2-3 times for a long trip). She has '+catCounts.bottom+' bottoms in archive — ALWAYS include a bottom for every non-dress day. A missing bottom is an error.\n- [DRESS] pieces are complete outfits — use in "top" slot, leave bottom empty. NEVER put a dress in the bottom slot.\n- Choose pieces appropriate for the actual weather temperature — wool in warm/hot weather is wrong.\n- The "bottom" slot MUST be filled for every day that does not use a dress.\n- VARIETY: Use a wide range of different pieces. Do not repeat the same combinations you may have suggested before.\n\nTASK: Day-by-day outfits + packing list. Maximize piece reuse for bottoms/outerwear. Every top is unique.\n\nIMPORTANT: In packingList use clean item names only - NO [ID:xxx] prefixes.\n\nRespond ONLY in JSON:\n{"tripTitle":"evocative name","weatherSummary":"one sentence","packingPhilosophy":"one sentence","outfits":[{"day":"Day 1 - Mon 2 Jun","occasion":"Tourism / Evening dinner","outfit":{"top":{"name":"",'+travelTopId+'},"bottom":{"name":"",'+travelBotId+'},"shoes":{"name":"",'+travelShoesId+'},"outerwear":{"name":"",'+travelOutId+'},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":""},...],"packingList":{"tops":["clean item name"],"bottoms":["clean item name"],"shoes":["clean item name"],"outerwear":["clean item name"],"accessories":["clean item name"],"extras":["clean item name"]}}';
+  var prompt='Plan a complete trip wardrobe for Isabella.\n\nDESTINATION: '+destination+'\nDATES: '+dateFrom+' to '+dateTo+' ('+tripDays+' days)\nTRIP TYPE: '+(effectiveTravelType||'Not specified')+'\nLUGGAGE: '+(effectiveTravelLuggage||'Not specified')+'\n'+weatherContext+'\n'+(extra?'SPECIFIC EVENTS: '+extra:'')+'\n\n'+travelArchiveInstruction+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None catalogued yet')+'\n\nHER FULL LOOKS:\n'+(looksList||'None yet')+'\n\n'+STYLE_PROFILE_BLOCK+inspoOutfitContext+'\n\n'+(tipsStr?'HER STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornTopsContext+'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE+'\n\nCRITICAL RULES:\n- NEVER repeat the same top across multiple days. Each top appears ONCE in the entire trip.\n- Bottoms may repeat (max 2-3 times for a long trip). She has '+catCounts.bottom+' bottoms in archive — ALWAYS include a bottom for every non-dress day. A missing bottom is an error.\n- [DRESS] pieces are complete outfits — use in "top" slot, leave bottom empty. NEVER put a dress in the bottom slot.\n- Choose pieces appropriate for the actual weather temperature — wool in warm/hot weather is wrong.\n- The "bottom" slot MUST be filled for every day that does not use a dress.\n- VARIETY: Use a wide range of different pieces. Do not repeat the same combinations you may have suggested before.\n\nTASK: Day-by-day outfits + packing list. Maximize piece reuse for bottoms/outerwear. Every top is unique.\n\nIMPORTANT: In packingList use clean item names only - NO [ID:xxx] prefixes.\n\nRespond ONLY in JSON:\n{"tripTitle":"evocative name","weatherSummary":"one sentence","packingPhilosophy":"one sentence","outfits":[{"day":"Day 1 - Mon 2 Jun","occasion":"Tourism / Evening dinner","outfit":{"top":{"name":"",'+travelTopId+'},"bottom":{"name":"",'+travelBotId+'},"shoes":{"name":"",'+travelShoesId+'},"outerwear":{"name":"",'+travelOutId+'},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":"","why":"Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors the day), plus weather decision","wardrobeGap":"missing piece or empty string"},...],"packingList":{"tops":["clean item name"],"bottoms":["clean item name"],"shoes":["clean item name"],"outerwear":["clean item name"],"accessories":["clean item name"],"extras":["clean item name"]}}';
   try{
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();if(!res.ok)throw new Error(data.error||JSON.stringify(data));
@@ -3344,6 +3436,25 @@ async function planTravel(){
       while(opens>0){fixed+='}';opens--;}
       try{result=JSON.parse(fixed);}catch(e2){throw new Error('Response was cut off (too long). Try fewer days or turn off Archive Only.');}
     }
+    // Parity validator: silent retry once, then deterministic repair.
+    try{
+      var travelEntries=function(res){return (res.outfits||[]).map(function(d,i){return {label:d.day||('Day '+(i+1)),outfit:d.outfit||{},weather:weather?weather.weatherProfile:'',notes:extra,why:d.why||'',stylistNote:d.stylistNote||'',wardrobeGap:d.wardrobeGap||''};});};
+      var travelViolations=validateParityEntries(travelEntries(result));
+      if(travelViolations.length){
+        console.warn('Travel parity violations, asking the AI again:',travelViolations);
+        try{
+          var tres2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:rawText},{role:'user',content:parityRetryInstruction(travelViolations)}]})});
+          var td2=await tres2.json();
+          if(td2.content){var tt2=td2.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();var tp2=JSON.parse(tt2);if(tp2.outfits&&tp2.outfits.length)result=tp2;}
+        }catch(te){console.warn('Travel parity retry failed, keeping first answer',te);}
+        var travelRemaining=validateParityEntries(travelEntries(result));
+        if(travelRemaining.length){
+          console.warn('Travel parity violations remain; applying repair:',travelRemaining);
+          var repairedDays=repairParityEntries(travelEntries(result));
+          repairedDays.forEach(function(en,i){if(result.outfits[i]){result.outfits[i].outfit=en.outfit;result.outfits[i].wardrobeGap=en.wardrobeGap;}});
+        }
+      }
+    }catch(ve){console.warn('Travel parity validation skipped',ve);}
     window._travelFeedbackContext={destination:destination,weather:weather,tripDays:tripDays,travelType:travelType,travelLuggage:travelLuggage};
     window._lastTravelResult=result;
     window._lastTravelPieces=relevantPieces;
@@ -3404,7 +3515,9 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
         html+='</div></div>';
       });
       dayIdx++;
+      if(day.why)html+='<div class="travel-stylist-note">Why: '+day.why+'</div>';
       if(day.stylistNote)html+='<div class="travel-stylist-note">'+day.stylistNote+'</div>';
+      if(day.wardrobeGap)html+='<div class="travel-stylist-note">'+day.wardrobeGap+'</div>';
       html+='</div>';
     });
   }
@@ -3532,7 +3645,7 @@ async function regenerateTravelDay(dayIdx){
   var botId=catCts.bottom>=1?'"wardrobeId":"REQUIRED real ID"':'"wardrobeId":"ID or null"';
   var shoId=catCts.shoes>=10?'"wardrobeId":"REQUIRED real ID"':'"wardrobeId":"ID or null"';
   try{
-    var prompt='Suggest a DIFFERENT outfit for: '+day.day+' ('+day.occasion+'). Weather: '+weatherCtx+'.\nALREADY USED TOPS THIS TRIP - do not repeat: '+usedTops.join(', ')+'\nALREADY USED IDs IN OTHER DAYS - avoid repeating: '+usedPieceIds.join(', ')+'\nWARDROBE:\n'+piecesList+fbSection+'\nChoose pieces that differ from what was already suggested. Be creative.\nRespond ONLY in JSON: {"top":{"name":"",'+topId+'},"bottom":{"name":"",'+botId+'},"shoes":{"name":"",'+shoId+'},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}}';
+    var prompt='Suggest a DIFFERENT outfit for: '+day.day+' ('+day.occasion+'). Weather: '+weatherCtx+'.\nALREADY USED TOPS THIS TRIP - do not repeat: '+usedTops.join(', ')+'\nALREADY USED IDs IN OTHER DAYS - avoid repeating tops; bottoms/outerwear/shoes may repeat as capsule pieces: '+usedPieceIds.join(', ')+'\nWARDROBE:\n'+piecesList+fbSection+'\n\n'+STYLE_PROFILE_BLOCK+'\n\n'+PARITY_RULES_BLOCK+'\nChoose pieces that differ from what was already suggested. Be creative.\nRespond ONLY in JSON: {"top":{"name":"",'+topId+'},"bottom":{"name":"",'+botId+'},"shoes":{"name":"",'+shoId+'},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}}';
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:800,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();
     var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
@@ -3778,9 +3891,11 @@ async function composePlanAhead(){
     window._lastOutfits=outfits;
     var pieces=outfits.filter(function(o){return o.photo_type==='Individual Piece';});
     var looks=outfits.filter(function(o){return o.photo_type!=='Individual Piece';});
-    var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(30);
-    var textTips=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'))&&(i.type==='text'||!i.type);});
+    var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(80);
+    var regularInspo=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'));});
+    var textTips=regularInspo.filter(function(i){return i.type==='text'||!i.type;});
     var tipsStr=textTips.map(function(i){return '- '+(i.ai_summary||(i.text_content||'').split('\n')[0]);}).filter(Boolean).slice(0,15).join('\n');
+    var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
     var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather').order('created_at',{ascending:false}).limit(40);
     var fbNotes=(fbResp.data||[]).filter(function(f){return f.feedback==='note'||f.feedback==='dislike';});
     var fbContext=fbNotes.length?'\n\nHER FEEDBACK:\n'+fbNotes.slice(0,15).map(function(f){return '- '+(f.reason||f.piece_name);}).join('\n'):'';
@@ -3791,10 +3906,29 @@ async function composePlanAhead(){
       var d=new Date(e.date);var days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
       return 'Event '+(i+1)+': '+days[d.getDay()]+' '+d.getDate()+' '+months[d.getMonth()]+' | '+e.occasion+' | '+e.weather+(e.note?' | Note: '+e.note:'')+(e.anchorPiece?' | MUST START FROM THIS PIECE: "'+e.anchorPiece+'" — find the closest matching [ID:xxx] in her wardrobe below and use it, do not substitute a different piece':'');
     }).join('\n');
-    var prompt='Plan outfits for Isabella for these upcoming events:\n\n'+eventsStr+'\n\n'+archiveInstr+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None yet')+'\n\n'+(tipsStr?'STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornCtx+'\n\nRULES:\n1) Do NOT repeat the same top across different events. Each top appears once.\n2) If an event says "MUST START FROM THIS PIECE", that exact piece (or its closest match in her wardrobe) MUST appear in the outfit for that event — this overrides variety rules.\n\nRespond ONLY in JSON:\n{"planTitle":"short evocative title","events":[{"eventIndex":0,"dayLabel":"Mon 16 Jun","occasion":"Work","outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":""},...]}\n';
+    var prompt='Plan outfits for Isabella for these upcoming events:\n\n'+eventsStr+'\n\n'+archiveInstr+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None yet')+'\n\n'+STYLE_PROFILE_BLOCK+inspoOutfitContext+'\n\n'+(tipsStr?'STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornCtx+'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE+'\n\nRULES:\n1) Do NOT repeat the same top across different events. Each top appears once. Bottoms/outerwear/shoes may repeat as capsule pieces; no identical full outfit across events without a capsule rationale in why.\n2) If an event says "MUST START FROM THIS PIECE", that exact piece (or its closest match in her wardrobe) MUST appear in the outfit for that event — this overrides variety rules.\n\nRespond ONLY in JSON:\n{"planTitle":"short evocative title","events":[{"eventIndex":0,"dayLabel":"Mon 16 Jun","occasion":"Work","outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":"","why":"Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors the event), plus weather decision","wardrobeGap":"missing piece or empty string"},...]}\n';
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();if(!res.ok)throw new Error(data.error||JSON.stringify(data));
-    var result=JSON.parse(data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim());
+    var planRawText=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
+    var result=JSON.parse(planRawText);
+    try{
+      var planEntries=function(res){return (res.events||[]).map(function(ev,i){var pe=planEvents[ev.eventIndex!==undefined?ev.eventIndex:i]||planEvents[i]||{};return {label:ev.dayLabel||('Event '+(i+1)),outfit:ev.outfit||{},weather:pe.weather||'',notes:(pe.note||'')+(pe.anchorPiece?' MUST START FROM THIS PIECE: '+pe.anchorPiece:''),why:ev.why||'',stylistNote:ev.stylistNote||'',wardrobeGap:ev.wardrobeGap||''};});};
+      var planViolations=validateParityEntries(planEntries(result));
+      if(planViolations.length){
+        console.warn('Plan parity violations, asking the AI again:',planViolations);
+        try{
+          var pres2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:planRawText},{role:'user',content:parityRetryInstruction(planViolations)}]})});
+          var pd2=await pres2.json();
+          if(pd2.content){var pt2=pd2.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();var pp2=JSON.parse(pt2);if(pp2.events&&pp2.events.length)result=pp2;}
+        }catch(pe2){console.warn('Plan parity retry failed, keeping first answer',pe2);}
+        var planRemaining=validateParityEntries(planEntries(result));
+        if(planRemaining.length){
+          console.warn('Plan parity violations remain; applying repair:',planRemaining);
+          var repairedEvents=repairParityEntries(planEntries(result));
+          repairedEvents.forEach(function(en,i){if(result.events[i]){result.events[i].outfit=en.outfit;result.events[i].wardrobeGap=en.wardrobeGap;}});
+        }
+      }
+    }catch(ve2){console.warn('Plan parity validation skipped',ve2);}
     window._lastPlanResult=result;window._lastPlanEvents=planEvents.slice();
     // Batch-load images
     var neededIds=[];
@@ -3848,7 +3982,9 @@ function renderPlanResult(result){
         html+='<button onclick="savePlanDislike(\''+pieceKey+'\',\''+safePieceName+'\')" style="padding:8px 14px;background:#000;border:none;color:#fff;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">Save</button>';
         html+='</div></div>';
       });
+      if(ev.why)html+='<div class="travel-stylist-note">Why: '+ev.why+'</div>';
       if(ev.stylistNote)html+='<div class="travel-stylist-note">'+ev.stylistNote+'</div>';
+      if(ev.wardrobeGap)html+='<div class="travel-stylist-note">'+ev.wardrobeGap+'</div>';
       // Full-look feedback box per event
       html+='<div class="voice-feedback-box" style="margin-top:16px">';
       html+='<div class="voice-feedback-title">Feedback on this look</div>';
@@ -3928,7 +4064,7 @@ async function regeneratePlanEvent(evIdx){
   var fbSection=fbNotes?'\n\nHER FEEDBACK (mandatory):\n'+fbNotes:'';
   var anchorLine=planEv.anchorPiece?'\nMUST START FROM THIS PIECE: "'+planEv.anchorPiece+'" — find the closest matching [ID:xxx] below and use it.':'';
   try{
-    var prompt='Suggest a DIFFERENT outfit for: '+ev.dayLabel+' ('+ev.occasion+'). Weather: '+(planEv.weather||'Mild')+'.'+anchorLine+'\nALREADY USED TOPS - do not repeat: '+usedTops.join(', ')+'\nALREADY USED IDs - avoid repeating: '+usedPieceIds.join(', ')+'\nWARDROBE:\n'+piecesList+fbSection+'\nChoose pieces that differ from what was already suggested. Be creative.\nRespond ONLY in JSON: {"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}}';
+    var prompt='Suggest a DIFFERENT outfit for: '+ev.dayLabel+' ('+ev.occasion+'). Weather: '+(planEv.weather||'Mild')+'.'+anchorLine+'\nALREADY USED TOPS - do not repeat: '+usedTops.join(', ')+'\nALREADY USED IDs - avoid repeating: '+usedPieceIds.join(', ')+'\nWARDROBE:\n'+piecesList+fbSection+'\n\n'+STYLE_PROFILE_BLOCK+'\n\n'+PARITY_RULES_BLOCK+'\nChoose pieces that differ from what was already suggested. Be creative.\nRespond ONLY in JSON: {"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}}';
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:800,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();
     var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();

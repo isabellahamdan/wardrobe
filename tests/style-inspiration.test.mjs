@@ -73,15 +73,16 @@ test('matching rule: build on inspiration with her similar pieces, name it in wh
   assert.match(INSPIRATION_MATCH_RULE, /never overrides compatibility, weather/);
 });
 
-test('Style Me prompt wires profile, inspirations and rule; Travel/Plan untouched', () => {
+test('Style Me, Travel and Plan prompts wire profile, inspirations and rule', () => {
   assert.match(html, /buildInspirationOutfitContext\(regularInspo\)/);
   assert.match(html, /STYLE_PROFILE_BLOCK\+inspoContext\+inspoOutfitContext/);
   assert.match(html, /INSPIRATION_MATCH_RULE/);
   assert.match(html, /Based on your saved inspiration INSPO-n/);
-  // Profile/matching must appear only in the Style Me compose flow, not Travel/Plan prompts.
-  const composeIdx = html.indexOf('async function _doCompose');
-  const travelIdx = html.indexOf('function parseTravelVoice');
-  assert.ok(composeIdx > 0 && travelIdx > composeIdx);
-  const afterTravel = html.slice(travelIdx);
-  assert.doesNotMatch(afterTravel, /STYLE_PROFILE_BLOCK|INSPIRATION_MATCH_RULE|inspoOutfitContext/);
+  // PR #7 parity: Travel and Plan get the same profile + inspiration matching.
+  const travel = html.slice(html.indexOf('async function planTravel'), html.indexOf('function renderTravelResult'));
+  assert.match(travel, /STYLE_PROFILE_BLOCK\+inspoOutfitContext/);
+  assert.match(travel, /INSPIRATION_MATCH_RULE/);
+  const plan = html.slice(html.indexOf('async function composePlanAhead'), html.indexOf('function renderPlanResult'));
+  assert.match(plan, /STYLE_PROFILE_BLOCK\+inspoOutfitContext/);
+  assert.match(plan, /INSPIRATION_MATCH_RULE/);
 });
