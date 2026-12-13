@@ -245,3 +245,103 @@ test('handlers wire progress, per-card error, double-tap guard, eventIndex', () 
   assert.match(html, /id="travel-redo-status-'\+dayIdx\+'"/);
   assert.match(html, /id="plan-redo-status-'\+evIdx\+'"/);
 });
+
+test('redo prompt is trimmed: 12 inspirations max, feedback capped, JSON-only', () => {
+  const inspoContext = '\n\nHER SAVED INSPIRATION OUTFITS (most recent first):\n' +
+    Array.from({ length: 24 }, (_, i) => 'INSPO-' + (i + 1) + ': ' + 'x'.repeat(280)).join('\n');
+  const prompt = buildRedoPrompt({
+    kind: 'evening', label: 'Day 1 - Evening', occasion: 'Evening dinner', weather: 'Warm',
+    rejectedOutfit: outfit({ name: 'Black satin slip midi dress', wardrobeId: 'd-old' },
+      { name: '', wardrobeId: null }, { name: 'Black strappy sandals', wardrobeId: 's-old' }),
+    usedTops: [], capsulePieces: [], piecesList: '[ID:d-new] [DRESS] Red wrap dress',
+    feedbackSection: '\n\nHER FEEDBACK (mandatory):\n' + 'y'.repeat(5000),
+    archiveOnly: true, inspoContext,
+  });
+  assert.equal((prompt.match(/^INSPO-\d+:/gm) || []).length, 12);
+  assert.doesNotMatch(prompt, /INSPO-13:/);
+  assert.ok(prompt.length < 12000, 'prompt bounded, got ' + prompt.length);
+  assert.match(prompt, /Respond ONLY in JSON, no thinking, no reasoning preamble, no markdown/);
+  assert.match(prompt, /"why":"max 25 words/);
+  const compact = buildRedoPrompt({
+    kind: 'evening', label: 'Day 1 - Evening', occasion: 'Evening dinner', weather: 'Warm',
+    rejectedOutfit: outfit({ name: 'Black satin slip midi dress', wardrobeId: 'd-old' },
+      { name: '', wardrobeId: null }, { name: 'Black strappy sandals', wardrobeId: 's-old' }),
+    usedTops: [], capsulePieces: [], piecesList: '[ID:d-new] [DRESS] Red wrap dress',
+    feedbackSection: '\n\nHER FEEDBACK (mandatory):\n' + 'y'.repeat(5000),
+    archiveOnly: true, inspoContext, compact: true,
+  });
+  assert.equal((compact.match(/^INSPO-\d+:/gm) || []).length, 4);
+  assert.match(compact, /"why":"max 12 words"/);
+  assert.doesNotMatch(compact, /"accessories"/);
+  assert.doesNotMatch(compact, /"stylistNote"/);
+  assert.ok(compact.length < prompt.length);
+});
+
+test('truncated redo auto-retries compact with bigger budget, then succeeds', async () => {
+  const inspoContext = '\n\nHER SAVED INSPIRATION OUTFITS (most recent first):\n' +
+    Array.from({ length: 24 }, (_, i) => 'INSPO-' + (i + 1) + ': look ' + i).join('\n');
+  const redoOpts = {
+    kind: 'evening', label: 'Day 1 - Evening', occasion: 'Evening dinner', weather: 'Warm',
+    rejectedOutfit: outfit({ name: 'Black satin slip midi dress', wardrobeId: 'd-old' },
+      { name: '', wardrobeId: null }, { name: 'Black strappy sandals', wardrobeId: 's-old' }),
+    usedTops: [], capsulePieces: [], piecesList: '[ID:d-new] [DRESS] Red wrap dress',
+    archiveOnly: true, inspoContext,
+  };
+  const bodies = [];
+  const mockFetch = async (url, opts) => {
+    bodies.push(JSON.parse(opts.body));
+    if (bodies.length === 1) {
+      return { ok: true, status: 200, json: async () => ({
+        content: [{ text: '{"outfit":{"top":{"name":"Red wrap dre' }], stop_reason: 'max_tokens' }) };
+    }
+    return aiReply({
+      outfit: outfit({ name: 'Red wrap dress', wardrobeId: 'd-new' },
+        { name: '', wardrobeId: null }, { name: 'Gold heeled sandals', wardrobeId: 's2' }),
+      why: 'Warm evening, red for dinner.', wardrobeGap: '',
+    });
+  };
+  const { candidate, violations } = await fetchRedoCandidate(mockFetch, buildRedoPrompt(redoOpts), {
+    promptOpts: redoOpts, rejectedOutfit: redoOpts.rejectedOutfit, usedTops: [],
+    validIds: { 'd-new': true, s2: true },
+  });
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[0].max_tokens, 4000);
+  assert.equal(bodies[1].max_tokens, 6000);
+  const retryPrompt = bodies[1].messages[0].content;
+  assert.equal((retryPrompt.match(/^INSPO-\d+:/gm) || []).length, 4);
+  assert.match(retryPrompt, /COMPACT REPLY/);
+  assert.match(retryPrompt, /"why":"max 12 words"/);
+  assert.doesNotMatch(retryPrompt, /"accessories"/);
+  assert.equal(candidate.outfit.top.name, 'Red wrap dress');
+  assert.equal(violations.length, 0);
+});
+
+test('unparseable redo reply also recovers compactly; double truncation errors visibly', async () => {
+  const good = {
+    outfit: outfit({ name: 'Emerald wrap blouse', wardrobeId: 't2' },
+      { name: 'Black trousers', wardrobeId: 'b1' }, { name: 'Black heeled sandals', wardrobeId: 's2' }),
+    why: 'Different top for dinner.', wardrobeGap: '',
+  };
+  let calls = 0;
+  const flaky = async () => (++calls === 1
+    ? { ok: true, status: 200, json: async () => ({ content: [{ text: 'thinking out loud, no json' }], stop_reason: 'end_turn' }) }
+    : aiReply(good));
+  const { candidate } = await fetchRedoCandidate(flaky, 'base prompt', {
+    rejectedOutfit: outfit({ name: 'Old top', wardrobeId: 't-old' },
+      { name: 'Old bottom', wardrobeId: 'b-old' }, { name: 'Old shoes', wardrobeId: 's-old' }),
+    usedTops: [],
+  });
+  assert.equal(calls, 2);
+  assert.equal(candidate.outfit.top.name, 'Emerald wrap blouse');
+  const alwaysCut = async () => ({ ok: true, status: 200, json: async () => ({
+    content: [{ text: '{"outfit":' }], stop_reason: 'max_tokens' }) });
+  await assert.rejects(
+    fetchRedoCandidate(alwaysCut, 'base prompt', { rejectedOutfit: {}, usedTops: [] }),
+    /cut off/);
+});
+
+test('handlers pass promptOpts so compact recovery can rebuild trimmed', () => {
+  assert.match(html, /promptOpts:redoOpts,\n      rejectedOutfit:day\.outfit/);
+  assert.match(html, /promptOpts:redoOpts,\n      rejectedOutfit:ev\.outfit/);
+  assert.match(html, /max_tokens:compact\?REDO_COMPACT_MAX_TOKENS:REDO_MAX_TOKENS/);
+});

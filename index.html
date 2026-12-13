@@ -2227,8 +2227,28 @@ function redoOutfitPieces(outfit){
   return out;
 }
 function redoPieceLabel(pc){return pc.slot+': '+pc.name+(pc.wardrobeId?' [ID:'+pc.wardrobeId+']':'');}
+// Redo is ONE outfit: generous token budget (within the 6000 api/chat.js cap)
+// so a reasoning preamble can never starve the JSON, but a trimmed prompt
+// (12 inspirations, capped feedback) and JSON-only compact output so it
+// does not need it. Isabella test 2026-12-13: evening Redo truncated at
+// the old 1200 max_tokens while every other styling flow gets 6000.
+var REDO_MAX_TOKENS=4000;
+var REDO_COMPACT_MAX_TOKENS=6000;
+function trimRedoInspoContext(context,maxItems,maxCharsEach){
+  if(!context)return '';
+  var lines=String(context).split('\n'),header=[],items=[];
+  lines.forEach(function(line){
+    if(/^INSPO-\d+:/.test(line.trim()))items.push(line.trim());
+    else if(line.trim())header.push(line.trim());
+  });
+  if(!items.length)return String(context).slice(0,maxItems*maxCharsEach);
+  var kept=items.slice(0,maxItems).map(function(line){
+    return line.length>maxCharsEach?line.slice(0,maxCharsEach-1).trim()+'\u2026':line;
+  });
+  return '\n\n'+(header.join(' ')||'HER SAVED INSPIRATION OUTFITS (most recent first):')+'\n'+kept.join('\n');
+}
 function buildRedoPrompt(opts){
-  var o=opts||{},kind=o.kind||'day';
+  var o=opts||{},kind=o.kind||'day',compact=!!o.compact;
   var rejected=redoOutfitPieces(o.rejectedOutfit).map(redoPieceLabel).join('; ')||'none recorded';
   var slotRule=kind==='evening'
     ?'SLOT: EVENING look only. It must stay evening / nice-dinner appropriate: dressier than the day look, polished for a restaurant dinner, never a daytime/work outfit. Do not touch or repeat the day look.'
@@ -2245,8 +2265,12 @@ function buildRedoPrompt(opts){
     +'TOPS ALREADY USED IN OTHER SLOTS - never repeat: '+((o.usedTops||[]).join(', ')||'none')+'\n'
     +'CAPSULE PIECES ALREADY PACKED (bottoms/shoes/outerwear may repeat): '+((o.capsulePieces||[]).join(', ')||'none')+'\n'
     +archiveRule+'\nWARDROBE:\n'+(o.piecesList||'None catalogued yet')
-    +(o.feedbackSection||'')+'\n\n'+STYLE_PROFILE_BLOCK+(o.inspoContext||'')+'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE
-    +'\n\nRespond ONLY in JSON: {"outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}},"why":"max 25 words: Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors it), plus the weather decision","stylistNote":"max 15 words","wardrobeGap":"missing piece or empty string"}';
+    +String(o.feedbackSection||'').slice(0,compact?600:1500)+'\n\n'+STYLE_PROFILE_BLOCK
+    +trimRedoInspoContext(o.inspoContext||'',compact?4:12,compact?120:180)
+    +'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE
+    +(compact
+      ?'\n\nCOMPACT REPLY: Respond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words): {"outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"}},"why":"max 12 words","wardrobeGap":"missing piece or empty string"}'
+      :'\n\nRespond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words): {"outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}},"why":"max 25 words: Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors it), plus the weather decision","stylistNote":"max 15 words","wardrobeGap":"missing piece or empty string"}');
 }
 function parseRedoResponse(rawText){
   var clean=String(rawText||'').replace(/```json|```/g,'').trim();
@@ -2284,24 +2308,35 @@ function redoCandidateViolations(candidate,opts){
   return violations;
 }
 async function fetchRedoCandidate(fetchFn,prompt,opts){
-  var currentPrompt=prompt,lastViolations=[];
-  for(var attempt=0;attempt<2;attempt++){
-    var res=await fetchFn('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1200,system:USER_PROFILE,messages:[{role:'user',content:currentPrompt}]})});
+  var o=opts||{};
+  var compactPrompt=function(){
+    // Rebuild trimmed (4 inspirations, compact schema) when the caller
+    // passed its prompt options; otherwise append compact instructions.
+    if(o.promptOpts)return buildRedoPrompt(Object.assign({},o.promptOpts,{compact:true}));
+    return prompt+'\n\nCOMPACT REPLY: your previous reply was cut off or unreadable. Respond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words), why max 12 words, no accessories, no stylistNote: {"outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"}},"why":"max 12 words","wardrobeGap":"missing piece or empty string"}';
+  };
+  var currentPrompt=prompt,compact=false,usedCompactRecovery=false,usedCorrective=false,lastViolations=[];
+  for(var attempt=0;attempt<3;attempt++){
+    var res=await fetchFn('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:compact?REDO_COMPACT_MAX_TOKENS:REDO_MAX_TOKENS,system:USER_PROFILE,messages:[{role:'user',content:currentPrompt}]})});
     var data=null;try{data=await res.json();}catch(e){throw new Error('The server reply could not be read.');}
     if(!res.ok)throw new Error((data&&data.error)||('Request failed ('+res.status+').'));
     if(!data||!data.content)throw new Error('No outfit came back from the AI.');
     var raw=data.content.map(function(i){return i.text||'';}).join('');
-    if(data.stop_reason==='max_tokens')throw new Error('The AI reply was cut off.');
-    var candidate;
-    try{candidate=parseRedoResponse(raw);}
-    catch(e){
-      if(attempt===0){currentPrompt=prompt+'\n\nYour previous reply could not be parsed. Respond ONLY in the exact JSON format requested, no other text.';continue;}
-      throw e;
+    var truncated=data.stop_reason==='max_tokens';
+    var candidate=null,parseError=null;
+    if(!truncated){try{candidate=parseRedoResponse(raw);}catch(e){parseError=e;}}
+    if(truncated||parseError){
+      // One automatic compact recovery before any error reaches her.
+      if(!usedCompactRecovery){
+        usedCompactRecovery=true;compact=true;currentPrompt=compactPrompt();continue;
+      }
+      throw truncated?new Error('The AI reply was cut off.'):parseError;
     }
-    lastViolations=redoCandidateViolations(candidate,opts);
+    lastViolations=redoCandidateViolations(candidate,o);
     if(!lastViolations.length)return {candidate:candidate,violations:[]};
-    if(attempt===0){
-      currentPrompt=prompt+'\n\nYour previous outfit broke these rules:\n'+lastViolations.map(function(v){return '- '+v.message;}).join('\n')+'\nFix every one and respond ONLY in the same JSON format, including why and wardrobeGap.';
+    if(!usedCorrective){
+      usedCorrective=true;
+      currentPrompt=(compact?compactPrompt():prompt)+'\n\nYour previous outfit broke these rules:\n'+lastViolations.map(function(v){return '- '+v.message;}).join('\n')+'\nFix every one and respond ONLY in the same JSON format, including why and wardrobeGap.';
       continue;
     }
     return {candidate:candidate,violations:lastViolations};
@@ -3883,13 +3918,15 @@ async function regenerateTravelDay(dayIdx){
     }catch(fe){console.warn('Redo feedback fetch failed, continuing without it',fe);}
     var weatherText=ctx.weather?(ctx.weather.weatherProfile+(ctx.weather.assumed?' (assumed typical climate, not a forecast)':'')+(ctx.weather.maxTemp!=null?' ('+ctx.weather.minTemp+'\u00B0\u2013'+ctx.weather.maxTemp+'\u00B0C)':'')+(ctx.weather.assumption?' '+ctx.weather.assumption:'')):'';
     var archiveOnly=ctx.archiveOnly!==undefined?ctx.archiveOnly:travelArchiveOnly;
-    var prompt=buildRedoPrompt({
+    var redoOpts={
       kind:kind,label:day.day,occasion:day.occasion,weather:weatherText,
       notes:ctx.extra||'',rejectedOutfit:day.outfit,usedTops:usedTops,
       capsulePieces:capsulePieces,piecesList:piecesList,feedbackSection:fbSection,
       archiveOnly:archiveOnly,inspoContext:ctx.inspoContext||''
-    });
+    };
+    var prompt=buildRedoPrompt(redoOpts);
     var outcome=await fetchRedoCandidate(fetch,prompt,{
+      promptOpts:redoOpts,
       rejectedOutfit:day.outfit,usedTops:usedTops,validIds:pieces.length?validIds:null,
       parityEntries:function(candidate){
         return result.outfits.map(function(d,i){
@@ -4358,13 +4395,14 @@ async function regeneratePlanEvent(evIdx){
       if(fbNotes)fbSection='\n\nHER FEEDBACK (mandatory):\n'+fbNotes;
     }catch(fe){console.warn('Redo feedback fetch failed, continuing without it',fe);}
     var archiveOnly=window._lastPlanArchiveOnly!==undefined?window._lastPlanArchiveOnly:planArchiveOnly;
-    var prompt=buildRedoPrompt({
+    var redoOpts={
       kind:kind,label:ev.dayLabel,occasion:ev.occasion||planEv.occasion,
       weather:planEv.weather||'Mild',notes:planEv.note||'',anchorPiece:planEv.anchorPiece||'',
       rejectedOutfit:ev.outfit,usedTops:usedTops,capsulePieces:capsulePieces,
       piecesList:piecesList,feedbackSection:fbSection,archiveOnly:archiveOnly,
       inspoContext:window._lastPlanInspoContext||''
-    });
+    };
+    var prompt=buildRedoPrompt(redoOpts);
     var planEntriesFor=function(candidate){
       return result.events.map(function(e,i){
         var pe=window._lastPlanEvents[e.eventIndex!==undefined?e.eventIndex:i]||{};
@@ -4376,6 +4414,7 @@ async function regeneratePlanEvent(evIdx){
       });
     };
     var outcome=await fetchRedoCandidate(fetch,prompt,{
+      promptOpts:redoOpts,
       rejectedOutfit:ev.outfit,usedTops:usedTops,anchorPiece:planEv.anchorPiece||'',
       validIds:pieces.length?validIds:null,parityEntries:planEntriesFor
     });
