@@ -282,7 +282,7 @@ function makeRecorderEnv() {
   return { ctx, elements, calls, flush };
 }
 
-test('Style Me voice mode: record, pause, stop -> transcript reaches interpret flow', async () => {
+test('Style Me voice mode: transcript is editable before interpretation', async () => {
   const { ctx, elements, calls, flush } = makeRecorderEnv();
   ctx.handleVoiceMicTap();
   await flush();
@@ -291,8 +291,32 @@ test('Style Me voice mode: record, pause, stop -> transcript reaches interpret f
   ctx.handleVoiceMicTap(); // tap mic again to stop (after a long pause)
   await flush();
   assert.deepEqual(calls.fetch, ['/api/transcribe']);
-  assert.deepEqual(calls.interpret, ['night out, trenchcoat, por favor']);
-  assert.equal(ctx.voiceModeTranscript, 'night out, trenchcoat, por favor');
+  // Review step first: nothing interpreted yet, transcript in editable box.
+  assert.deepEqual(calls.interpret, []);
+  assert.equal(elements['voice-review-state'].style.display, 'block');
+  assert.equal(elements['voice-review-text'].value, 'night out, trenchcoat, por favor');
+  // Isabella fixes a misheard word, then confirms: edited text is interpreted.
+  elements['voice-review-text'].value = 'night out, blusa preta, por favor';
+  ctx.confirmVoiceReview();
+  assert.deepEqual(calls.interpret, ['night out, blusa preta, por favor']);
+  assert.equal(ctx.voiceModeTranscript, 'night out, blusa preta, por favor');
+  assert.equal(elements['voice-review-state'].style.display, 'none');
+});
+
+test('Style Me voice review: empty confirm stays, re-record records again', async () => {
+  const { ctx, elements, calls, flush } = makeRecorderEnv();
+  ctx.showVoiceReview('blood chest rainy day');
+  elements['voice-review-text'].value = '   ';
+  ctx.confirmVoiceReview();
+  assert.deepEqual(calls.interpret, [], 'empty text is not interpreted');
+  assert.equal(elements['voice-review-state'].style.display, 'block');
+  ctx.reRecordVoiceReview();
+  await flush();
+  assert.equal(elements['voice-review-state'].style.display, 'none');
+  assert.match(elements['voice-listening-label'].textContent, /Recording/);
+  ctx.handleVoiceMicTap(); await flush();
+  assert.equal(elements['voice-review-text'].value, 'night out, trenchcoat, por favor');
+  assert.deepEqual(calls.interpret, [], 'still waits for confirm after re-record');
 });
 
 test('Travel, Plan and search mics: transcript reaches their parse/result flow', async () => {
@@ -300,12 +324,22 @@ test('Travel, Plan and search mics: transcript reaches their parse/result flow',
   ctx.startTravelVoice(); await flush();
   assert.match(elements['travel-voice-status'].textContent, /Recording/);
   ctx.startTravelVoice(); await flush();
-  assert.deepEqual(calls.travel, ['night out, trenchcoat, por favor']);
+  assert.deepEqual(calls.travel, [], 'travel waits for review confirm');
+  assert.equal(elements['travel-voice-review'].style.display, 'block');
+  assert.equal(elements['travel-review-text'].value, 'night out, trenchcoat, por favor');
+  elements['travel-review-text'].value = 'Valencia, 7th to 14th June, checked bag';
+  ctx.confirmTravelVoiceReview();
+  assert.deepEqual(calls.travel, ['Valencia, 7th to 14th June, checked bag']);
+  assert.equal(elements['travel-voice-review'].style.display, 'none');
 
   ctx.startPlanVoice(); await flush();
   assert.match(elements['plan-voice-status'].textContent, /Recording/);
   ctx.stopVoiceNote(); await flush();
-  assert.deepEqual(calls.plan, ['night out, trenchcoat, por favor']);
+  assert.deepEqual(calls.plan, [], 'plan waits for review confirm');
+  assert.equal(elements['plan-voice-review'].style.display, 'block');
+  elements['plan-review-text'].value = 'work Monday, dinner Friday';
+  ctx.confirmPlanVoiceReview();
+  assert.deepEqual(calls.plan, ['work Monday, dinner Friday']);
 
   ctx.toggleMicForSearch('archive-search-input', 'archive-search-mic', (v) => calls.search.push(v));
   await flush();
@@ -317,3 +351,34 @@ test('Travel, Plan and search mics: transcript reaches their parse/result flow',
   assert.equal(elements['archive-search-input'].placeholder, 'orig');
   assert.equal(calls.fetch.length, 3);
 });
+
+test('client: review step markup and no auto-interpret outside confirm', () => {
+  for (const id of ['voice-review-state', 'voice-review-text', 'travel-voice-review',
+    'travel-review-text', 'plan-voice-review', 'plan-review-text']) {
+    assert.match(html, new RegExp('id="' + id + '"'), id);
+  }
+  for (const fn of ['confirmVoiceReview', 'reRecordVoiceReview', 'confirmTravelVoiceReview',
+    'reRecordTravelVoiceReview', 'confirmPlanVoiceReview', 'reRecordPlanVoiceReview']) {
+    assert.match(html, new RegExp('function ' + fn + '\\('), fn);
+    assert.match(html, new RegExp('onclick="' + fn + '\\(\\)"'), fn + ' wired');
+  }
+  // Dictation fallback also lands in the review step, not straight to parse.
+  assert.match(html, /showVoiceReview\(transcript\)/);
+  assert.match(html, /showTravelVoiceReview\(best\)/);
+  assert.match(html, /showPlanVoiceReview\(best\)/);
+});
+
+test('voiceChipText truncates at a word boundary with ellipsis', () => {
+  const m = html.match(/function voiceChipText[\s\S]*?\n}/);
+  assert.ok(m, 'helper present');
+  const voiceChipText = new Function(m[0] + '; return voiceChipText;')();
+  assert.equal(voiceChipText('short note', 90), 'short note');
+  const long = 'User is dressing for a rainy day. The request contains a black dress and a trenchcoat for the cold';
+  const out = voiceChipText(long, 50);
+  assert.ok(out.endsWith('\u2026'), out);
+  assert.ok(!out.includes('cont\u2026'), 'no mid-word cut: ' + out);
+  assert.ok(long.startsWith(out.slice(0, -1)), 'prefix of original');
+  assert.doesNotMatch(html, /extraNotes\.slice\(0,50\)/, 'old hard slice gone');
+});
+
+// Redeploy trigger: pick up DEEPGRAM_API_KEY for all Preview branches.
