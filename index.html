@@ -909,18 +909,10 @@ function submitPin(){
     document.getElementById('lock-screen').style.display='none';
     document.getElementById('app').style.display='block';
     var params=new URLSearchParams(window.location.search);
-    if(params.get('shared')==='1'){
-      var sharedUrl=params.get('url')||'';
+    if(params.get('shared')==='1'||params.get('shared')==='error'){
       switchTab('inspiration',document.querySelectorAll('.tab')[2]);
       switchInspo('add');
-      setTimeout(function(){
-        selectInspoType('text',document.getElementById('inspo-type-text'));
-        if(sharedUrl)document.getElementById('inspo-url-input').value=decodeURIComponent(sharedUrl);
-        var banner=document.getElementById('shared-banner');
-        banner.textContent='Shared from Instagram/TikTok - add a note and save!';
-        banner.style.display='block';
-        document.getElementById('inspo-save-btn').disabled=false;
-      },300);
+      setTimeout(function(){loadSharedQueue(params);},300);
     }
     if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(){});
   } else {
@@ -948,6 +940,7 @@ var filterOccasion='All',filterWeather='All',filterCategory='All';
 var archiveOnlyState=true,travelArchiveOnly=true,archiveViewType='looks';
 var selectedPieceId=null,selectedPieceData=null;
 var inspoType=null,inspoQueue=[];
+var currentSharedId=null,sharedQueueRemaining=0;
 var voiceRecognition=null,voiceRecognitionActive=false;
 var activeMicBtnId=null,activeMicTextareaId=null,activeMicStatusId=null;
 var feedbackMicActive=false,feedbackMicRecognition=null;
@@ -2107,6 +2100,104 @@ async function deleteItem(id){
 }
 
 // ── INSPIRATION ───────────────────────────────────────────
+// ── SHARED IMPORT QUEUE ─────────────────────────────────────
+// The service worker stores each share as /shared-data/<id> and keeps the
+// ordered ids in /shared-queue. Items are imported one at a time; an item
+// is only removed from the queue after it has been saved successfully.
+async function readSharedQueue(){
+  var items=[];
+  if(!('caches' in window))return items;
+  try{
+    var cache=await caches.open('wardrobe-v2');
+    var queueRes=await cache.match('/shared-queue');
+    var ids=queueRes?await queueRes.json().catch(function(){return[];}):[];
+    if(Array.isArray(ids)){
+      for(var i=0;i<ids.length;i++){
+        var itemRes=await cache.match('/shared-data/'+ids[i]);
+        if(itemRes){var item=await itemRes.json().catch(function(){return null;});if(item)items.push(item);}
+      }
+    }
+    if(items.length===0){
+      // Legacy single-slot share from the previous service worker.
+      var legacyRes=await cache.match('/shared-data');
+      if(legacyRes){var legacy=await legacyRes.json().catch(function(){return null;});if(legacy){legacy.id=legacy.id||'legacy';items.push(legacy);}}
+    }
+  }catch(e){}
+  return items;
+}
+async function removeSharedItem(id){
+  if(!id||!('caches' in window))return;
+  try{
+    var cache=await caches.open('wardrobe-v2');
+    if(id==='legacy'){await cache.delete('/shared-data');return;}
+    await cache.delete('/shared-data/'+id);
+    var queueRes=await cache.match('/shared-queue');
+    var ids=queueRes?await queueRes.json().catch(function(){return[];}):[];
+    if(Array.isArray(ids)){
+      ids=ids.filter(function(x){return x!==id;});
+      await cache.put('/shared-queue',new Response(JSON.stringify(ids),{headers:{'Content-Type':'application/json'}}));
+    }
+  }catch(e){}
+}
+function extractSharedUrl(item){
+  if(item.url)return item.url;
+  var match=((item.text||'')+' '+(item.title||'')).match(/https?:\/\/[^\s]+/);
+  return match?match[0]:'';
+}
+async function loadSharedQueue(params){
+  var banner=document.getElementById('shared-banner');
+  var items=await readSharedQueue();
+  if(items.length===0){
+    // Fall back to the old ?url= behaviour / report a failed share.
+    selectInspoType('text',document.getElementById('inspo-type-text'));
+    var sharedUrl=params?params.get('url')||'':'';
+    if(sharedUrl)document.getElementById('inspo-url-input').value=decodeURIComponent(sharedUrl);
+    banner.textContent=params&&params.get('shared')==='error'
+      ?'That share could not be imported - paste the link below instead.'
+      :'Shared from Instagram/TikTok - add a note and save!';
+    banner.style.display='block';
+    document.getElementById('inspo-save-btn').disabled=false;
+    return;
+  }
+  var item=items[0];
+  currentSharedId=item.id||null;
+  sharedQueueRemaining=items.length-1;
+  var url=extractSharedUrl(item);
+  var title=(item.title||'').trim();
+  var text=(item.text||'').trim();
+  if(url&&text.indexOf(url)!==-1)text=text.replace(url,'').trim();
+  document.getElementById('inspo-title-input').value=title;
+  document.getElementById('inspo-url-input').value=url;
+  var isImage=item.mediaBase64&&item.mediaType&&item.mediaType.indexOf('image/')===0;
+  if(isImage){
+    selectInspoType('photo',document.getElementById('inspo-type-photo'));
+    inspoQueue=[{img:item.mediaBase64,id:Date.now()+Math.random()}];
+    var grid=document.getElementById('inspo-queue-grid');
+    grid.style.display='grid';
+    grid.innerHTML=inspoQueue.map(function(q){return '<div class="queue-item"><img class="queue-img" src="'+q.img+'"></div>';}).join('');
+    if(text)document.getElementById('inspo-text-input').value=text;
+  }else{
+    selectInspoType('text',document.getElementById('inspo-type-text'));
+    if(item.mediaType&&item.mediaType.indexOf('video/')===0){
+      text=(text?text+'\n':'')+'[Shared video'+(item.mediaName?': '+item.mediaName:'')+(item.mediaTooLarge?' - too large to store, link saved instead':'')+']';
+    }
+    document.getElementById('inspo-text-input').value=text;
+  }
+  banner.textContent='Shared from Instagram/TikTok - add a note and save!'
+    +(sharedQueueRemaining>0?' ('+(sharedQueueRemaining+1)+' shared items queued)':'');
+  banner.style.display='block';
+  document.getElementById('inspo-save-btn').disabled=false;
+}
+async function consumeSharedAndLoadNext(){
+  if(!currentSharedId)return;
+  var doneId=currentSharedId;currentSharedId=null;
+  await removeSharedItem(doneId);
+  var items=await readSharedQueue();
+  if(items.length>0){
+    switchInspo('add');
+    setTimeout(function(){loadSharedQueue(null);},300);
+  }
+}
 function switchInspo(view){document.getElementById('inspo-gallery').style.display=view==='view'?'block':'none';document.getElementById('inspo-add').style.display=view==='add'?'block':'none';document.getElementById('btn-inspo-view').classList.toggle('active',view==='view');document.getElementById('btn-inspo-add').classList.toggle('active',view==='add');if(view==='view')loadInspiration();}
 function selectInspoType(type,btn){inspoType=type;document.querySelectorAll('#inspo-type-photo,#inspo-type-text').forEach(function(b){b.style.background='';b.style.borderColor='';b.style.color='';});btn.style.background='#000';btn.style.borderColor='#000';btn.style.color='#FFF';document.getElementById('inspo-photo-section').style.display=type==='photo'?'block':'none';document.getElementById('inspo-text-section').style.display=type==='text'?'block':'none';document.getElementById('inspo-title-section').style.display='block';document.getElementById('inspo-save-btn').disabled=false;}
 function handleInspoFiles(files){inspoQueue=[];Array.from(files).forEach(function(file){var reader=new FileReader();reader.onload=function(e){inspoQueue.push({img:e.target.result,id:Date.now()+Math.random()});var grid=document.getElementById('inspo-queue-grid');grid.style.display='grid';grid.innerHTML=inspoQueue.map(function(q){return '<div class="queue-item"><img class="queue-img" src="'+q.img+'"></div>';}).join('');};reader.readAsDataURL(file);});document.getElementById('inspo-file-input').value='';}
@@ -2125,10 +2216,10 @@ async function saveInspiration(){
       if(inspoQueue.length===0){btn.disabled=false;btn.textContent='Save Inspiration';return;}
       for(var qi=0;qi<inspoQueue.length;qi++){var item=inspoQueue[qi];var compressed=await compressImage(item.img,600);var aiSum='';
         try{var b64=compressed.split(',')[1];var aiRes2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:60,system:'Extract key style lesson in max 12 words.',messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Key style lesson?'}]}]})});var aiData2=await aiRes2.json();aiSum=aiData2.content.map(function(i){return i.text||'';}).join('').trim();}catch(e){}
-        var insRes2=await insertWithPhoto('inspiration',{type:'photo',ai_summary:aiSum||inspoTitle||'Photo'},compressed,'inspiration');if(insRes2.error)lastError=insRes2.error.message;else saved++;}
+        var insRes2=await insertWithPhoto('inspiration',{type:'photo',ai_summary:(aiSum||inspoTitle||'Photo')+(url?'\nSource: '+url:'')},compressed,'inspiration');if(insRes2.error)lastError=insRes2.error.message;else saved++;}
     } else {fb.textContent='Please select Photo or Tip/Note first.';fb.className='feedback-msg error';fb.style.display='block';btn.disabled=false;btn.textContent='Save Inspiration';return;}
   }catch(e){lastError=e.message||JSON.stringify(e);}
-  if(saved>0){fb.textContent=saved+' inspiration'+(saved>1?'s':'')+' saved!';fb.className='feedback-msg success';document.getElementById('inspo-text-input').value='';document.getElementById('inspo-url-input').value='';var iti=document.getElementById('inspo-title-input');if(iti)iti.value='';inspoQueue=[];var qg=document.getElementById('inspo-queue-grid');if(qg){qg.innerHTML='';qg.style.display='none';}}
+  if(saved>0){consumeSharedAndLoadNext();fb.textContent=saved+' inspiration'+(saved>1?'s':'')+' saved!';fb.className='feedback-msg success';document.getElementById('inspo-text-input').value='';document.getElementById('inspo-url-input').value='';var iti=document.getElementById('inspo-title-input');if(iti)iti.value='';inspoQueue=[];var qg=document.getElementById('inspo-queue-grid');if(qg){qg.innerHTML='';qg.style.display='none';}}
   else{fb.textContent='Save failed: '+(lastError||'Unknown error.');fb.className='feedback-msg error';}
   fb.style.display='block';setTimeout(function(){fb.style.display='none';},saved>0?3000:6000);
   btn.disabled=false;btn.textContent='Save Inspiration';
