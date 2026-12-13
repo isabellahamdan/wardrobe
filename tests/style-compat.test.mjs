@@ -113,3 +113,84 @@ test('prompt carries compatibility rules and gap schema', () => {
   assert.match(html, /wardrobeGap/);
   assert.match(html, /validateStyleOptions\(currentOptions,compatCtx\)/);
 });
+
+// Isabella's PR #6 phone test (2026-12-13): Piece mode anchored on her
+// red floral satin midi pencil skirt. Both looks: black tank + skirt +
+// same red cardigan. "The only piece constant should have been the skirt."
+const skirtAnchor = { category: 'Bottom', name: 'Red floral satin midi pencil skirt, your anchor piece, hugging the hips and falling to mid-calf', wardrobeId: 'skirt1' };
+const redCardigan = { category: 'Outerwear', name: 'Red textured cropped short-sleeve cardigan worn over the black tank', wardrobeId: 'card1' };
+const cloneLook1 = { pieces: [
+  { category: 'Top', name: 'Black textured knit sleeveless tank, fitted and tucked into the skirt waistband', wardrobeId: 'tank1' },
+  skirtAnchor,
+  redCardigan,
+  { category: 'Shoes', name: 'Black pointed-toe heels', wardrobeId: 'shoe1' },
+]};
+const cloneLook2 = { pieces: [
+  { category: 'Top', name: 'Black ribbed cotton fitted tank top, tucked neatly into the pencil skirt', wardrobeId: 'tank2' },
+  { ...skirtAnchor, name: 'Red floral satin midi pencil skirt, your anchor piece, with its mid-calf line elongating the leg' },
+  { ...redCardigan, name: 'Red textured cropped short-sleeve cardigan worn over the tank, a soft textured layer against the glossy satin' },
+  { category: 'Shoes', name: 'Black pointed-toe heels', wardrobeId: 'shoe1' },
+]};
+const pieceCtx = { weather: 'Mild', extraNotes: '', outerwearIds: [], anchorId: 'skirt1' };
+
+test('Isabella clone looks around skirt anchor are flagged', () => {
+  const c = codes([cloneLook1, cloneLook2], pieceCtx);
+  assert.ok(c.includes('looks-too-similar'), c.join(','));
+  assert.ok(c.includes('near-identical-tops'), c.join(','));
+  const msg = validateStyleOptions([cloneLook1, cloneLook2], pieceCtx)
+    .find(v => v.code === 'looks-too-similar').message;
+  assert.match(msg, /Only the anchor piece may repeat/);
+  assert.match(msg, /different top in BOTH color and type/);
+});
+
+test('diverse pair around same anchor passes', () => {
+  const lookA = { pieces: [
+    { category: 'Top', name: 'White cotton shirt, tucked in', wardrobeId: 'shirt1' },
+    skirtAnchor,
+    { category: 'Outerwear', name: 'Navy blazer', wardrobeId: 'blazer1' },
+    { category: 'Shoes', name: 'Black leather loafers', wardrobeId: 'loafer1' },
+  ]};
+  const lookB = { pieces: [
+    { category: 'Top', name: 'Green silk blouse with soft sleeves', wardrobeId: 'blouse1' },
+    skirtAnchor,
+    { category: 'Shoes', name: 'Burgundy ankle boots', wardrobeId: 'boot1' },
+  ]};
+  assert.equal(codes([lookA, lookB], pieceCtx).length, 0);
+});
+
+test('general Style Me duplicate pair is flagged (no anchor)', () => {
+  const a = { pieces: [
+    { category: 'Top', name: 'White cotton shirt', wardrobeId: 't1' },
+    { category: 'Bottom', name: 'Black tailored trousers', wardrobeId: 'b1' },
+    { category: 'Shoes', name: 'Black loafers', wardrobeId: 's1' },
+  ]};
+  const b = { pieces: [
+    { category: 'Top', name: 'White cotton shirt', wardrobeId: 't1' },
+    { category: 'Bottom', name: 'Black tailored trousers', wardrobeId: 'b1' },
+    { category: 'Shoes', name: 'Brown ankle boots', wardrobeId: 's2' },
+  ]};
+  const c = codes([a, b], { weather: 'Mild', extraNotes: '', outerwearIds: [] });
+  assert.ok(c.includes('looks-too-similar'), c.join(','));
+});
+
+test('diversity repair de-clones look 2 and labels the gap', () => {
+  const repaired = repairStyleOptions([cloneLook1, cloneLook2], pieceCtx);
+  // Anchor skirt stays in both; repeated cardigan/shoes and clone top go.
+  assert.ok(repaired[1].pieces.some(p => p.wardrobeId === 'skirt1'));
+  assert.ok(!repaired[1].pieces.some(p => p.wardrobeId === 'card1'));
+  assert.ok(!repaired[1].pieces.some(p => p.wardrobeId === 'tank2'));
+  assert.match(repaired[1].wardrobeGap, /duplicated Look 1/);
+  assert.match(repaired[1].wardrobeGap, /genuinely different second look/);
+  const c = codes(repaired, pieceCtx);
+  assert.ok(!c.includes('looks-too-similar'), c.join(','));
+  assert.ok(!c.includes('near-identical-tops'), c.join(','));
+});
+
+test('prompt and retry carry the look-diversity rule', () => {
+  assert.match(html, /LOOK DIVERSITY \(non-negotiable\)/);
+  assert.match(html, /ONLY the anchor piece may repeat/);
+  assert.match(html, /two black tanks are the SAME choice/);
+  assert.match(html, /anchorId:anchorPiece\?anchorPiece\.id:null/);
+  // Retry prompt repeats the diversity instruction.
+  assert.match(html, /LOOK DIVERSITY: the two looks must be genuinely different outfits/);
+});
