@@ -826,6 +826,17 @@ button{cursor:pointer}
           </div>
           <div class="toggle" id="travel-archive-toggle" onclick="toggleTravelArchiveOnly()" style="background:#000"><div class="toggle-knob" id="travel-archive-toggle-knob" style="left:24px"></div></div>
         </div>
+        <div style="margin-bottom:20px">
+          <div class="section-label">Weather <span style="font-size:12px;color:#999;font-weight:400;letter-spacing:0.1em;text-transform:none;font-style:italic">&#8212; Auto uses forecast, or typical climate if too far ahead</span></div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:2px">
+            <button class="tag-btn active" id="twx-auto" onclick="selectTravelWeather('Auto',this)">Auto</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Hot',this)">Hot</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Warm',this)">Warm</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Mild',this)">Mild</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Cold',this)">Cold</button>
+            <button class="tag-btn" onclick="selectTravelWeather('Rainy',this)">Rainy</button>
+          </div>
+        </div>
         <div id="travel-weather-status" style="display:none;font-size:15px;color:#555;font-style:italic;margin-bottom:16px;padding:12px 16px;background:#f5f5f5;border-left:3px solid #000;"></div>
         <button class="btn-primary" id="travel-plan-btn" onclick="planTravel()" disabled>Plan My Wardrobe</button>
         <div id="travel-error" style="display:none;margin-top:12px" class="feedback-msg error"></div>
@@ -2023,7 +2034,7 @@ function isArchivedOuterwearDescription(description){
 // saves (past year weighted) + Wardrobe archive colors. She corrected an
 // earlier neutral-palette reading: she likes colors.
 var STYLE_PROFILE_BLOCK = [
-  "ISABELLA'S STYLE PROFILE (Style Me only; where this conflicts with the general profile, this wins):",
+  "ISABELLA'S STYLE PROFILE (where this conflicts with the general profile, this wins):",
   '- Black is her real base; build on it with real color she owns: green/olive, red, burgundy/wine, pink, blue, floral. Neutrals (white, beige, brown) ground an outfit, they are not the outfit. Do not default to all-neutral looks.',
   '- Long lines (wide-leg, midi/maxi) with a defined waist when volume is present (tuck, belt, fitted top).',
   '- Formulas she saves: structured layer (blazer/coat/trench/cardigan) + shirt or blouse + tailored trousers or jeans; dress as a complete outfit with a coat/cardigan OVER it; long skirt + fitted/tucked top; elevated basics with one color piece.',
@@ -2058,6 +2069,364 @@ function buildInspirationOutfitContext(rows){
 var INSPIRATION_MATCH_RULE = '13) INSPIRATION MATCHING: compare HER SAVED INSPIRATION OUTFITS with her archive. When she owns pieces similar to an inspiration outfit (same kind of piece, color family, silhouette or formula), build that look on the inspiration: recreate its formula using her actual similar pieces by exact WARDROBE_ID, adapting colors/details to what she owns. Name it in that look\'s "why" line, e.g. "Based on your saved inspiration INSPO-3: <short description>". Prefer the most recent matching inspiration. If a key element of the inspiration has no similar archive piece, keep the rest of the formula, label that element NOT IN ARCHIVE (wardrobeId null) or put it in wardrobeGap; never invent an archive piece or description to force a match. Inspiration never overrides compatibility, weather, or past-feedback rules.';
 var LOOK_DIVERSITY_RULE = '14) LOOK DIVERSITY (non-negotiable): Look 1 and Look 2 must be genuinely different outfits, not variations of one outfit. In Piece mode ONLY the anchor piece may repeat; in general Style Me no piece repeats. Different top in BOTH color and type/silhouette (white shirt vs black knit vs colorful blouse; two black tanks are the SAME choice, not two looks), different layer/outerwear, different shoes where the archive allows, different formula/inspiration basis and mood (e.g. one polished, one relaxed or colorful). Before answering, compare the two looks piece by piece; if swapping a near-identical top is the only difference, rebuild Look 2. If the archive truly lacks alternatives, make the looks as different as possible and say so honestly in why/wardrobeGap rather than presenting a clone as a second option.';
 // STYLE-INSPO-END
+
+// PARITY-START
+// Travel / Plan Ahead parity with Style Me (Isabella approved 2026-12-13).
+// Same weather, compatibility, profile and inspiration protections,
+// adapted: repeating versatile bottoms/outerwear/shoes across trip days
+// is good capsule packing; identical full outfits are not.
+var PARITY_RULES_BLOCK = [
+  'PARITY RULES (non-negotiable, same protections as Style Me):',
+  '- WEATHER: use the weather given for this trip/event. If no forecast is available (e.g. trip too far ahead), use the TYPICAL CLIMATE for that destination in that month/period and label it an assumption, e.g. \'Assuming typical January weather in X: warm days, mild evenings, low rain - tell me if that is wrong\'; never present an assumption as a forecast. If she selected a weather profile herself, that overrides any assumption. Cold/Rain/Winter: EVERY outfit includes Outerwear (coat/trench/jacket/cardigan OVER everything, archived by exact ID if available, otherwise labelled NOT IN ARCHIVE with wardrobeId null - her coats exist but are not photographed yet). Footwear closed toe AND closed heel with grip (boots, loafers, closed pumps); no slingbacks, sandals, open heels or ballet flats in rain/cold. A maxi hem must clear wet ground; no dragging hem or hem tape. Mild: include a light layer unless already layered.',
+  '- COMPATIBILITY: a Dress is a complete outfit. NEVER combine a dress with a Top or Bottom, and never layer a blouse/shirt/top under or over a dress, unless her notes explicitly ask for that layering or it is explicitly a pinafore/jumper dress designed for layering. Dress goes in the "top" slot with bottom empty; warmth from outerwear OVER the dress, tights, closed shoes/boots.',
+  '- ONE STATEMENT AT A TIME: one printed/embellished/lace/stone/studded piece per outfit, everything else quiet and solid. Never competing patterns (floral + stripes, check + stripes).',
+  '- ARCHIVE TRUTH: describe archived pieces ONLY as the archive describes them; never invent construction details (sleeves, cuffs, neckline, fabric). Copy exact IDs from the list; never fabricate an ID. A not-in-archive piece has wardrobeId null and its name/note says NOT IN ARCHIVE.',
+  '- CAPSULE, NOT CLONES: repeating versatile bottoms, outerwear and shoes across days/events is GOOD packing. But tops are unique per day/event, outfits must vary (different top color AND type, different formula/mood), and never repeat an identical full outfit on another day/event unless the why line gives an explicit capsule rationale.',
+  '- WHY: every day/event outfit gets a "why" line: Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors it), plus the weather decision and one tip/feedback applied. Missing pieces go in "wardrobeGap".'
+].join('\n');
+function paritySlotPieces(outfit){
+  var o=outfit||{},pieces=[];
+  [['top','Top'],['bottom','Bottom'],['shoes','Shoes'],['outerwear','Outerwear'],['accessories','Accessories']].forEach(function(s){
+    var pc=o[s[0]];
+    if(!pc||!pc.name||!String(pc.name).trim())return;
+    var cat=s[1];
+    if(s[0]==='top'&&/\bdress\b/i.test(pc.name))cat='Dress';
+    pieces.push({category:cat,name:pc.name,note:pc.note||'',wardrobeId:pc.wardrobeId||null,_slot:s[0]});
+  });
+  return pieces;
+}
+function parityOutfitSignature(outfit){
+  var o=outfit||{};
+  return ['top','bottom'].map(function(k){
+    var pc=o[k]||{};
+    return styleNormId(pc.wardrobeId)||String(pc.name||'').toLowerCase().trim();
+  }).join('|');
+}
+function validateParityEntries(entries){
+  var violations=[];
+  (entries||[]).forEach(function(en,idx){
+    var opt={pieces:paritySlotPieces(en.outfit),why:en.why||'',wardrobeGap:en.wardrobeGap||''};
+    validateStyleOptions([opt],{weather:en.weather||'',extraNotes:en.notes||''}).forEach(function(v){
+      violations.push({entry:idx,code:v.code,message:(en.label||('Entry '+(idx+1)))+': '+v.message.replace(/^Look 1: /,'')});
+    });
+  });
+  for(var i=0;i<(entries||[]).length;i++){
+    for(var j=i+1;j<entries.length;j++){
+      var a=entries[i],b=entries[j];
+      var sigA=parityOutfitSignature(a.outfit),sigB=parityOutfitSignature(b.outfit);
+      var rationale=/capsule|repeat|reuse|packing/i.test(String(b.why||'')+' '+String(b.stylistNote||''));
+      if(sigA&&sigA===sigB&&sigA!=='|'&&!rationale){
+        violations.push({entry:j,code:'clone-outfit',message:(b.label||('Entry '+(j+1)))+' repeats the identical full outfit from '+(a.label||('Entry '+(i+1)))+' with no capsule rationale. Repeating versatile bottoms/outerwear/shoes is good packing, but change the top (color AND type) and formula, or state the capsule rationale in why.'});
+      }else{
+        var topA=(a.outfit&&a.outfit.top)||{},topB=(b.outfit&&b.outfit.top)||{};
+        var idA=styleNormId(topA.wardrobeId),idB=styleNormId(topB.wardrobeId);
+        var sameTop=(idA&&idB&&idA===idB)||(topA.name&&topB.name&&String(topA.name).toLowerCase().trim()===String(topB.name).toLowerCase().trim());
+        if(sameTop&&!/MUST START FROM THIS PIECE/i.test(String(b.notes||''))){
+          violations.push({entry:j,code:'repeated-top',message:(b.label||('Entry '+(j+1)))+' repeats the same top as '+(a.label||('Entry '+(i+1)))+'. Tops are unique per day/event; bottoms/outerwear/shoes may repeat as capsule pieces.'});
+        }
+      }
+    }
+  }
+  return violations;
+}
+function repairParityEntries(entries){
+  var repaired=(entries||[]).map(function(en){
+    var opt={pieces:paritySlotPieces(en.outfit),why:en.why||'',wardrobeGap:en.wardrobeGap||''};
+    var fixed=repairStyleOptions([opt],{weather:en.weather||'',extraNotes:en.notes||''})[0];
+    var outfit={};
+    ['top','bottom','shoes','outerwear','accessories'].forEach(function(k){outfit[k]={name:'',wardrobeId:null};});
+    (fixed.pieces||[]).forEach(function(pc){
+      var slot=pc._slot||(/dress/i.test(pc.category)?'top':String(pc.category||'').toLowerCase());
+      if(outfit[slot])outfit[slot]={name:pc.name,wardrobeId:pc.wardrobeId||null};
+    });
+    return Object.assign({},en,{outfit:outfit,wardrobeGap:fixed.wardrobeGap||en.wardrobeGap||''});
+  });
+  // Clone outfits that survived the retry: label honestly, never present
+  // an identical repeat as a fresh outfit.
+  for(var i=0;i<repaired.length;i++){
+    for(var j=i+1;j<repaired.length;j++){
+      var sigA=parityOutfitSignature(repaired[i].outfit),sigB=parityOutfitSignature(repaired[j].outfit);
+      var rationale=/capsule|repeat|reuse|packing/i.test(String(repaired[j].why||'')+' '+String(repaired[j].stylistNote||''));
+      if(sigA&&sigA===sigB&&sigA!=='|'&&!rationale){
+        var note='Wardrobe gap: this repeats the identical outfit from '+(repaired[i].label||('Entry '+(i+1)))+' with no capsule rationale; a genuinely different outfit needs a different top (color and type) from the archive.';
+        repaired[j].wardrobeGap=(repaired[j].wardrobeGap?repaired[j].wardrobeGap+' ':'')+note;
+      }
+    }
+  }
+  return repaired;
+}
+function parityRetryInstruction(violations){
+  return 'Your outfits break these non-negotiable parity rules:\n'+violations.map(function(v){return '- '+v.message;}).join('\n')+'\nRewrite the WHOLE plan fixing every violation, keeping what works. A dress never gets a Top/Bottom (dress in top slot, bottom empty) unless explicitly requested or a pinafore/jumper dress; one pattern/statement at a time; rain/cold shoes closed toe AND closed heel; cold/rain outfits include outerwear (archived by exact ID if available, otherwise NOT IN ARCHIVE with wardrobeId null); never invent details about her archived clothes or fabricate IDs. Tops unique per day/event; bottoms/outerwear/shoes may repeat as capsule pieces, but no identical full outfit repeated without a capsule rationale in why. Keep each outfit based on its saved inspiration (INSPO-n) where one was used and keep naming it in the why line. Respond ONLY in the same JSON format, including why and wardrobeGap per outfit.';
+}
+// PARITY-END
+
+// CLIMATE-BATCH-START
+// No-forecast climate assumption + Travel batching (Isabella test 2026-12-13:
+// January trip, no forecast, day+evening looks truncated at max_tokens).
+function climateProfileFromTemps(avgMax,rainyRatio){
+  var base=avgMax>=29?'Hot':avgMax>=23?'Warm':avgMax>=15?'Mild':avgMax>=7?'Cold':'Winter';
+  if(rainyRatio>0.4&&(base==='Cold'||base==='Winter'||base==='Mild'))return 'Cold/Rain';
+  if(rainyRatio>0.4)return base+' with frequent rain';
+  return base;
+}
+function weatherOverrideProfile(val){
+  return {'Hot':'Warm to Hot','Warm':'Warm','Mild':'Mild','Cold':'Cold','Rainy':'Cold/Rain'}[val]||'';
+}
+function climateAssumptionText(destination,monthName,profile,avgMin,avgMax){
+  return 'No forecast available that far ahead. Assuming typical '+monthName+' weather in '+destination+': '+profile+(avgMax!=null?', about '+avgMin+'\u00B0\u2013'+avgMax+'\u00B0C':'')+' (based on past years, not a forecast) \u2014 tap a weather option above if that is wrong.';
+}
+function travelBatchSize(tripDays,extra){
+  var evening=/evening|dinner|night/i.test(extra||'');
+  if(tripDays<=2)return tripDays;
+  return evening?2:3;
+}
+function chunkTripDays(tripDays,size){
+  var chunks=[];for(var i=1;i<=tripDays;i+=size)chunks.push([i,Math.min(tripDays,i+size-1)]);return chunks;
+}
+function isTruncatedAiResponse(data,rawText){
+  if(data&&data.stop_reason==='max_tokens')return true;
+  try{JSON.parse(rawText);return false;}catch(e){return true;}
+}
+function usedPiecesSummary(outfits){
+  var tops=[],bottoms=[],shoes=[];
+  (outfits||[]).forEach(function(d){var o=d.outfit||{};
+    if(o.top&&o.top.name)tops.push(o.top.name);
+    if(o.bottom&&o.bottom.name)bottoms.push(o.bottom.name);
+    if(o.shoes&&o.shoes.name)shoes.push(o.shoes.name);});
+  return {tops:tops,bottoms:bottoms,shoes:shoes};
+}
+function mergeTravelResults(parts){
+  var merged={tripTitle:'',weatherSummary:'',packingPhilosophy:'',outfits:[],packingList:{tops:[],bottoms:[],shoes:[],outerwear:[],accessories:[],extras:[]}};
+  (parts||[]).forEach(function(r){if(!r)return;
+    if(!merged.tripTitle&&r.tripTitle)merged.tripTitle=r.tripTitle;
+    if(!merged.weatherSummary&&r.weatherSummary)merged.weatherSummary=r.weatherSummary;
+    if(!merged.packingPhilosophy&&r.packingPhilosophy)merged.packingPhilosophy=r.packingPhilosophy;
+    merged.outfits=merged.outfits.concat(r.outfits||[]);
+    Object.keys(merged.packingList).forEach(function(k){
+      ((r.packingList||{})[k]||[]).forEach(function(item){
+        var clean=String(item).replace(/\[ID:[^\]]+\]\s*/g,'').trim();
+        if(clean&&merged.packingList[k].indexOf(clean)<0)merged.packingList[k].push(clean);});});});
+  return merged;
+}
+// CLIMATE-BATCH-END
+
+// REDO-START
+// Travel/Plan Redo (Isabella test 2026-12-13: evening Redo appeared to do
+// nothing). Root causes fixed: the rejected outfit was never sent to the AI
+// (it could return the same look), every error was swallowed silently, and
+// the why line was never updated.
+function redoSlotKind(entry){
+  var label=String((entry&&(entry.day||entry.dayLabel))||'')+' '+String((entry&&entry.occasion)||'');
+  return /evening|dinner|night/i.test(label)?'evening':'day';
+}
+function redoOutfitPieces(outfit){
+  var o=outfit||{},out=[];
+  ['top','bottom','shoes','outerwear','accessories'].forEach(function(k){
+    var pc=o[k];if(pc&&pc.name&&String(pc.name).trim())out.push({slot:k,name:String(pc.name).trim(),wardrobeId:pc.wardrobeId||null});
+  });
+  return out;
+}
+function redoPieceLabel(pc){return pc.slot+': '+pc.name+(pc.wardrobeId?' [ID:'+pc.wardrobeId+']':'');}
+// Per-slot redo history (Isabella test 2026-12-13: Redo oscillated
+// A->B->A->B because only the immediately rejected outfit was avoided and
+// the model kept picking its top-2 formulas). Every outfit shown for a
+// slot is remembered on the slot entry; a redo must avoid ALL of them.
+var REDO_HISTORY_PROMPT_CAP=6;
+function redoHistoryEntry(outfit,why){
+  var top=(outfit&&outfit.top)||{};
+  var m=/INSPO-\d+/i.exec(String(why||''));
+  return {top:{name:String(top.name||'').trim(),wardrobeId:top.wardrobeId||null},
+    pieces:redoOutfitPieces(outfit).map(redoPieceLabel).join('; '),
+    inspo:m?m[0].toUpperCase():''};
+}
+function redoHistoryFor(entry){
+  if(!entry)return [];
+  if(!Array.isArray(entry._redoHistory))
+    entry._redoHistory=entry.outfit?[redoHistoryEntry(entry.outfit,entry.why)]:[];
+  return entry._redoHistory;
+}
+// Fresh plan: history resets to just the newly generated outfit per slot.
+function seedRedoHistory(entries){
+  (entries||[]).forEach(function(e){if(e)e._redoHistory=e.outfit?[redoHistoryEntry(e.outfit,e.why)]:[];});
+  return entries;
+}
+// Loaded/saved plan: seed only slots that have no history yet.
+function ensureRedoHistory(entries){
+  (entries||[]).forEach(function(e){if(e)redoHistoryFor(e);});
+  return entries;
+}
+function redoHistoryTops(history){
+  return (history||[]).map(function(h){
+    if(!h)return null;
+    if(h.top&&h.top.name)return h.top;
+    if(h.outfit&&h.outfit.top&&h.outfit.top.name)return h.outfit.top;
+    return null;
+  }).filter(Boolean);
+}
+function redoHistorySection(history,anchorPiece){
+  var shown=(history||[]).slice(-REDO_HISTORY_PROMPT_CAP);
+  if(!shown.length)return '';
+  var lines=shown.map(function(h,i){
+    var top=(h&&h.top&&h.top.name)?h.top:((h&&h.outfit&&h.outfit.top)||{});
+    return (i+1)+') '+(h.pieces||('top: '+(top.name||'')))+(h.inspo?' [based on '+h.inspo+']':'');
+  });
+  var usedInspo=[];
+  shown.forEach(function(h){if(h&&h.inspo&&usedInspo.indexOf(h.inspo)<0)usedInspo.push(h.inspo);});
+  return 'ALREADY SHOWN FOR THIS SLOT - she has seen and passed on ALL of these, DO NOT REPEAT any of them (the last one is the outfit she just rejected):\n'
+    +lines.join('\n')+'\n'
+    +'The new top/dress MUST differ from EVERY top/dress above'+(anchorPiece?' (except the anchor piece itself)':'')
+    +' - different piece, different color AND type; cycling back to an earlier look is a failure. '
+    +'VARIETY: change the formula, mood and color family from the looks above (e.g. if she has seen a black dress then a colorful dress, try separates or a different color family next; if she has seen separates, try a dress). '
+    +'Scan the WHOLE wardrobe list for a fresh option, not just the obvious favorites. '
+    +(usedInspo.length?'Rotate the inspiration basis: avoid '+usedInspo.join(', ')+' for this slot if another saved inspiration fits; name the one you use in why. ':'')
+    +'If the archive truly has no other suitable top/dress for this slot, pick the closest different formula you can and say plainly in wardrobeGap that the archive options for this slot are exhausted - never silently repeat an earlier look.\n';
+}
+// A history repeat is hard unless the AI honestly reports exhaustion in
+// wardrobeGap/why after the corrective retry (then it is shown, labelled).
+function redoHardViolations(violations,candidate){
+  var exhausted=/exhaust|no (other|alternative|suitable)|run out|nothing else/i
+    .test(String((candidate&&candidate.wardrobeGap)||'')+' '+String((candidate&&candidate.why)||''));
+  return (violations||[]).filter(function(v){
+    if(v.code==='history-repeat')return !exhausted;
+    return v.code==='same-as-rejected'||v.code==='repeated-top'||v.code==='invented-id';
+  });
+}
+// Redo is ONE outfit: generous token budget (within the 6000 api/chat.js cap)
+// so a reasoning preamble can never starve the JSON, but a trimmed prompt
+// (12 inspirations, capped feedback) and JSON-only compact output so it
+// does not need it. Isabella test 2026-12-13: evening Redo truncated at
+// the old 1200 max_tokens while every other styling flow gets 6000.
+var REDO_MAX_TOKENS=4000;
+var REDO_COMPACT_MAX_TOKENS=6000;
+function trimRedoInspoContext(context,maxItems,maxCharsEach){
+  if(!context)return '';
+  var lines=String(context).split('\n'),header=[],items=[];
+  lines.forEach(function(line){
+    if(/^INSPO-\d+:/.test(line.trim()))items.push(line.trim());
+    else if(line.trim())header.push(line.trim());
+  });
+  if(!items.length)return String(context).slice(0,maxItems*maxCharsEach);
+  var kept=items.slice(0,maxItems).map(function(line){
+    return line.length>maxCharsEach?line.slice(0,maxCharsEach-1).trim()+'\u2026':line;
+  });
+  return '\n\n'+(header.join(' ')||'HER SAVED INSPIRATION OUTFITS (most recent first):')+'\n'+kept.join('\n');
+}
+function buildRedoPrompt(opts){
+  var o=opts||{},kind=o.kind||'day',compact=!!o.compact;
+  var rejected=redoOutfitPieces(o.rejectedOutfit).map(redoPieceLabel).join('; ')||'none recorded';
+  var slotRule=kind==='evening'
+    ?'SLOT: EVENING look only. It must stay evening / nice-dinner appropriate: dressier than the day look, polished for a restaurant dinner, never a daytime/work outfit. Do not touch or repeat the day look.'
+    :'SLOT: DAY look only. It must stay a daytime look for the occasion; do not turn it into an evening/dinner outfit.';
+  var archiveRule=o.archiveOnly
+    ?'ARCHIVE ONLY IS ON: every non-empty slot MUST use a real [ID:xxx] copied exactly from the wardrobe list below (outerwear may be NOT IN ARCHIVE with wardrobeId null only if no archived outerwear suits; her coats are not photographed yet). Never invent an ID.'
+    :'Prefer her archive pieces by exact [ID:xxx]; a not-in-archive piece has wardrobeId null and says NOT IN ARCHIVE.';
+  return 'Redo ONE outfit for Isabella: '+(o.label||'this slot')+' ('+(o.occasion||'')+').\n'
+    +slotRule+'\n'
+    +'WEATHER: '+(o.weather||'not specified - state your assumption in why, never as a forecast')+'\n'
+    +(o.notes?'HER NOTES: '+o.notes+'\n':'')
+    +(o.anchorPiece?'MUST START FROM THIS PIECE: "'+o.anchorPiece+'" - keep that exact piece, change everything else around it.\n':'')
+    +'REJECTED OUTFIT - she did not like this, AVOID these pieces and this formula: '+rejected+'. The top/dress MUST be a different piece (different color AND type) from the rejected one'+(o.anchorPiece?' unless it is the anchor piece above':'')+'; prefer different bottom and shoes too, reusing a packed bottom/shoe only if the archive offers no good alternative (say so in wardrobeGap).\n'
+    +redoHistorySection(o.history,o.anchorPiece)
+    +'TOPS ALREADY USED IN OTHER SLOTS - never repeat: '+((o.usedTops||[]).join(', ')||'none')+'\n'
+    +'CAPSULE PIECES ALREADY PACKED (bottoms/shoes/outerwear may repeat): '+((o.capsulePieces||[]).join(', ')||'none')+'\n'
+    +archiveRule+'\nWARDROBE:\n'+(o.piecesList||'None catalogued yet')
+    +String(o.feedbackSection||'').slice(0,compact?600:1500)+'\n\n'+STYLE_PROFILE_BLOCK
+    +trimRedoInspoContext(o.inspoContext||'',compact?4:12,compact?120:180)
+    +'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE
+    +(compact
+      ?'\n\nCOMPACT REPLY: Respond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words): {"outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"}},"why":"max 12 words","wardrobeGap":"missing piece or empty string"}'
+      :'\n\nRespond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words): {"outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}},"why":"max 25 words: Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors it), plus the weather decision","stylistNote":"max 15 words","wardrobeGap":"missing piece or empty string"}');
+}
+function parseRedoResponse(rawText){
+  var clean=String(rawText||'').replace(/```json|```/g,'').trim();
+  var first=clean.indexOf('{'),last=clean.lastIndexOf('}');
+  if(first>=0&&last>first)clean=clean.slice(first,last+1);
+  var parsed;
+  try{parsed=JSON.parse(clean);}catch(e){throw new Error('Could not read the AI reply.');}
+  var outfit=parsed.outfit||parsed;
+  if(!outfit||typeof outfit!=='object'||!outfit.top||!String(outfit.top.name||'').trim())throw new Error('The AI reply had no outfit in it.');
+  ['top','bottom','shoes','outerwear','accessories'].forEach(function(k){
+    var pc=outfit[k]||{};outfit[k]={name:String(pc.name||'').trim(),wardrobeId:pc.wardrobeId||null};
+  });
+  return {outfit:outfit,why:String(parsed.why||''),stylistNote:String(parsed.stylistNote||''),wardrobeGap:String(parsed.wardrobeGap||'')};
+}
+function redoCandidateViolations(candidate,opts){
+  var o=opts||{},violations=[];
+  var candTop=(candidate.outfit&&candidate.outfit.top)||{};
+  var rejTop=(o.rejectedOutfit&&o.rejectedOutfit.top)||{};
+  var sameTop=(candTop.wardrobeId&&rejTop.wardrobeId&&String(candTop.wardrobeId)===String(rejTop.wardrobeId))
+    ||(candTop.name&&rejTop.name&&candTop.name.toLowerCase().trim()===String(rejTop.name).toLowerCase().trim());
+  if(sameTop&&!o.anchorPiece)violations.push({code:'same-as-rejected',message:'You returned the same top/dress she rejected ('+candTop.name+'). Choose a genuinely different top/dress, different color AND type.'});
+  if(!o.anchorPiece){
+    redoHistoryTops(o.history).slice(-REDO_HISTORY_PROMPT_CAP).forEach(function(hTop){
+      var cand={category:'Top',name:candTop.name||'',wardrobeId:candTop.wardrobeId||null};
+      var hist={category:'Top',name:hTop.name||'',wardrobeId:hTop.wardrobeId||null};
+      var isRejectedTop=rejTop.name&&String(hTop.name).toLowerCase().trim()===String(rejTop.name).toLowerCase().trim();
+      if(!isRejectedTop&&candTop.name&&stylePiecesNearIdentical(cand,hist))
+        violations.push({code:'history-repeat',message:'Top/dress "'+candTop.name+'" was already shown for this slot earlier ("'+hTop.name+'") and she passed on it. Do not cycle back: choose a top/dress different from EVERY look already shown for this slot, different color AND type, different formula/mood/color family. Scan the whole wardrobe list, not just favorites. Only if the archive truly has no other suitable top/dress, say so plainly in wardrobeGap (archive options exhausted) instead of silently repeating.'});
+    });
+  }
+  (o.usedTops||[]).forEach(function(t){
+    if(candTop.name&&String(t).toLowerCase().trim()===candTop.name.toLowerCase().trim()&&!o.anchorPiece)
+      violations.push({code:'repeated-top',message:'Top "'+candTop.name+'" is already used in another slot. Tops are unique; pick a different top.'});
+  });
+  if(o.validIds){
+    redoOutfitPieces(candidate.outfit).forEach(function(pc){
+      if(pc.wardrobeId&&!o.validIds[String(pc.wardrobeId)])
+        violations.push({code:'invented-id',message:'Wardrobe ID '+pc.wardrobeId+' for '+pc.slot+' is not in her archive list. Copy an exact [ID:xxx] from the list or use null with NOT IN ARCHIVE.'});
+    });
+  }
+  if(o.parityEntries){
+    validateParityEntries(o.parityEntries(candidate)).forEach(function(v){violations.push(v);});
+  }
+  return violations;
+}
+async function fetchRedoCandidate(fetchFn,prompt,opts){
+  var o=opts||{};
+  var compactPrompt=function(){
+    // Rebuild trimmed (4 inspirations, compact schema) when the caller
+    // passed its prompt options; otherwise append compact instructions.
+    if(o.promptOpts)return buildRedoPrompt(Object.assign({},o.promptOpts,{compact:true}));
+    return prompt+'\n\nCOMPACT REPLY: your previous reply was cut off or unreadable. Respond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words), why max 12 words, no accessories, no stylistNote: {"outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"}},"why":"max 12 words","wardrobeGap":"missing piece or empty string"}';
+  };
+  var currentPrompt=prompt,compact=false,usedCompactRecovery=false,usedCorrective=false,lastViolations=[];
+  for(var attempt=0;attempt<3;attempt++){
+    var res=await fetchFn('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:compact?REDO_COMPACT_MAX_TOKENS:REDO_MAX_TOKENS,system:USER_PROFILE,messages:[{role:'user',content:currentPrompt}]})});
+    var data=null;try{data=await res.json();}catch(e){throw new Error('The server reply could not be read.');}
+    if(!res.ok)throw new Error((data&&data.error)||('Request failed ('+res.status+').'));
+    if(!data||!data.content)throw new Error('No outfit came back from the AI.');
+    var raw=data.content.map(function(i){return i.text||'';}).join('');
+    var truncated=data.stop_reason==='max_tokens';
+    var candidate=null,parseError=null;
+    if(!truncated){try{candidate=parseRedoResponse(raw);}catch(e){parseError=e;}}
+    if(truncated||parseError){
+      // One automatic compact recovery before any error reaches her.
+      if(!usedCompactRecovery){
+        usedCompactRecovery=true;compact=true;currentPrompt=compactPrompt();continue;
+      }
+      throw truncated?new Error('The AI reply was cut off.'):parseError;
+    }
+    lastViolations=redoCandidateViolations(candidate,o);
+    if(!lastViolations.length)return {candidate:candidate,violations:[]};
+    if(!usedCorrective){
+      usedCorrective=true;
+      currentPrompt=(compact?compactPrompt():prompt)+'\n\nYour previous outfit broke these rules:\n'+lastViolations.map(function(v){return '- '+v.message;}).join('\n')+'\nFix every one and respond ONLY in the same JSON format, including why and wardrobeGap.';
+      continue;
+    }
+    return {candidate:candidate,violations:lastViolations};
+  }
+  throw new Error('Redo did not produce a usable outfit.');
+}
+function applyRedoResult(entries,index,candidate){
+  if(!entries||!entries[index])throw new Error('That outfit slot no longer exists.');
+  var before=entries[index];
+  var history=redoHistoryFor(before).slice();
+  history.push(redoHistoryEntry(candidate.outfit,candidate.why));
+  if(history.length>12)history=history.slice(-12);
+  entries[index]=Object.assign({},before,{outfit:candidate.outfit,why:candidate.why||before.why||'',stylistNote:candidate.stylistNote||'',wardrobeGap:candidate.wardrobeGap||'',_redoHistory:history});
+  return entries[index];
+}
+// REDO-END
 
 async function _doCompose(extra,anchorPiece){
   // Fetch metadata only — no images — same pattern as gallery to avoid timeout
@@ -3086,7 +3455,8 @@ async function saveEditItem(){
 }
 
 // ── TRAVEL ════════════════════════════════════════════════
-var travelType=null,travelLuggage=null;
+var travelType=null,travelLuggage=null,travelWeatherOverride='Auto';
+function selectTravelWeather(val,btn){travelWeatherOverride=val;document.querySelectorAll('#tab-travel .tag-btn').forEach(function(b){if(['Auto','Hot','Warm','Mild','Cold','Rainy'].indexOf(b.textContent.trim())>=0)b.classList.remove('active');});if(btn)btn.classList.add('active');}
 function selectTravelTag(type,val,btn){
   var colors={Tourism:'#4A7A5A',Work:'#2E3F6F','Work + Tourism':'#4A4A6A','Event / Wedding':'#6B2D3E','Hand luggage only':'#555','Carry-on':'#3A3530','Checked bag':'#4A5A7A','No limit':'#4A7A5A'};
   var grid=type==='type'?document.querySelectorAll('[id^="ttype-"]'):document.querySelectorAll('[id^="tlug-"]');
@@ -3236,21 +3606,53 @@ document.addEventListener('DOMContentLoaded',function(){
   var today=new Date().toISOString().split('T')[0];var df=document.getElementById('travel-date-from');var dt=document.getElementById('travel-date-to');if(df)df.min=today;if(dt)dt.min=today;
 });
 async function fetchTripWeather(destination,dateFrom,dateTo){
-  var statusEl=document.getElementById('travel-weather-status');statusEl.style.display='block';statusEl.textContent='Fetching weather for '+destination+'...';
+  var statusEl=document.getElementById('travel-weather-status');statusEl.style.display='block';
+  if(travelWeatherOverride&&travelWeatherOverride!=='Auto'){
+    var prof=weatherOverrideProfile(travelWeatherOverride);
+    statusEl.textContent='Weather set by you: '+travelWeatherOverride+'. Planning for '+prof+' conditions.';
+    return {location:destination,weatherProfile:prof,assumed:true,source:'selected',rainyDays:0};
+  }
+  statusEl.textContent='Fetching weather for '+destination+'...';
+  var lat,lon,name,country;
   try{
     var geoRes=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(destination)+'&count=1&language=en&format=json');
     var geoData=await geoRes.json();if(!geoData.results||!geoData.results.length)throw new Error('Location not found');
-    var lat=geoData.results[0].latitude,lon=geoData.results[0].longitude,name=geoData.results[0].name,country=geoData.results[0].country;
+    lat=geoData.results[0].latitude;lon=geoData.results[0].longitude;name=geoData.results[0].name;country=geoData.results[0].country;
     var forecastRes=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode&timezone=auto&start_date='+dateFrom+'&end_date='+dateTo);
-    var forecastData=await forecastRes.json();var daily=forecastData.daily;if(!daily||!daily.time||!daily.time.length)throw new Error('No forecast available');
+    var forecastData=await forecastRes.json();var daily=forecastData.daily;if(!daily||!daily.time||!daily.time.length||daily.temperature_2m_max[0]==null)throw new Error('No forecast available');
     var temps=daily.temperature_2m_max,minTemps=daily.temperature_2m_min,precips=daily.precipitation_sum;
     var avgMax=Math.round(temps.reduce(function(a,b){return a+b;},0)/temps.length);var avgMin=Math.round(minTemps.reduce(function(a,b){return a+b;},0)/minTemps.length);
     var rainyDays=precips.filter(function(p){return p>2;}).length;var maxTemp=Math.round(Math.max.apply(null,temps)),minTemp=Math.round(Math.min.apply(null,minTemps));
     var weatherProfile=avgMax>=26?'Warm to Hot':avgMax>=18?'Mild to Warm':avgMax>=10?'Cool to Mild':'Cold';
     if(rainyDays>daily.time.length/2)weatherProfile+=' with frequent rain';else if(rainyDays>0)weatherProfile+=' with '+rainyDays+' rainy day'+(rainyDays>1?'s':'');
-    var summary={location:name+', '+country,lat:lat,lon:lon,days:daily.time.length,avgMax:avgMax,avgMin:avgMin,maxTemp:maxTemp,minTemp:minTemp,rainyDays:rainyDays,weatherProfile:weatherProfile,dailyData:daily};
+    var summary={location:name+', '+country,lat:lat,lon:lon,days:daily.time.length,avgMax:avgMax,avgMin:avgMin,maxTemp:maxTemp,minTemp:minTemp,rainyDays:rainyDays,weatherProfile:weatherProfile,dailyData:daily,source:'forecast'};
     statusEl.textContent='\uD83D\uDCCD '+name+', '+country+' \u00B7 '+summary.days+' days \u00B7 '+avgMin+'\u00B0\u2013'+avgMax+'\u00B0C avg \u00B7 '+weatherProfile;return summary;
-  }catch(e){statusEl.textContent='Could not fetch weather: '+e.message+'. Proceeding without forecast.';return null;}
+  }catch(e){
+    // No forecast (usually dates beyond forecast range): use typical
+    // climate from the same dates in past years, labelled as assumption.
+    try{
+      if(lat==null)throw e;
+      var months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+      var monthName=months[new Date(dateFrom+'T12:00:00').getMonth()];
+      var allMax=[],allMin=[],rainy=0,total=0;
+      for(var yr=1;yr<=3;yr++){
+        var shift=function(d){var dt=new Date(d+'T12:00:00');dt.setFullYear(dt.getFullYear()-yr);return dt.toISOString().split('T')[0];};
+        var ar=await fetch('https://archive-api.open-meteo.com/v1/archive?latitude='+lat+'&longitude='+lon+'&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&start_date='+shift(dateFrom)+'&end_date='+shift(dateTo));
+        var ad=await ar.json();var dd=ad.daily;if(!dd||!dd.time)continue;
+        dd.temperature_2m_max.forEach(function(v,i){if(v!=null){allMax.push(v);allMin.push(dd.temperature_2m_min[i]);total++;if(dd.precipitation_sum[i]>2)rainy++;}});
+      }
+      if(!allMax.length)throw new Error('No climate history');
+      var cAvgMax=Math.round(allMax.reduce(function(a,b){return a+b;},0)/allMax.length);
+      var cAvgMin=Math.round(allMin.reduce(function(a,b){return a+b;},0)/allMin.length);
+      var cProfile=climateProfileFromTemps(cAvgMax,total?rainy/total:0);
+      var assumption=climateAssumptionText(name+', '+country,monthName,cProfile,cAvgMin,cAvgMax);
+      statusEl.textContent=assumption;
+      return {location:name+', '+country,lat:lat,lon:lon,avgMax:cAvgMax,avgMin:cAvgMin,maxTemp:cAvgMax,minTemp:cAvgMin,rainyDays:Math.round(rainy/3),weatherProfile:cProfile,assumed:true,source:'climate',assumption:assumption};
+    }catch(e2){
+      statusEl.textContent='Could not fetch weather for '+destination+'. I will assume the typical climate for your dates and say so in the plan \u2014 or tap a weather option above to set it yourself.';
+      return {location:destination,weatherProfile:'',assumed:true,source:'model-climate',rainyDays:0};
+    }
+  }
 }
 async function planTravel(){
   var btn=document.getElementById('travel-plan-btn');
@@ -3266,9 +3668,11 @@ async function planTravel(){
   var outfitsResp=await sb.from('outfits').select('id,occasion,weather,description,photo_type,image_url').order('created_at',{ascending:false}).limit(300);
   var outfits=outfitsResp.data||[];var pieces=outfits.filter(function(o){return o.photo_type==='Individual Piece';});var looks=outfits.filter(function(o){return o.photo_type!=='Individual Piece';});
   window._lastOutfits=outfits;
-  var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(30);
-  var textTips=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'))&&(i.type==='text'||!i.type);});
+  var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(80);
+  var regularInspo=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'));});
+  var textTips=regularInspo.filter(function(i){return i.type==='text'||!i.type;});
   var tipsStr=textTips.map(function(i){return '- '+(i.ai_summary||(i.text_content||'').split('\n')[0]);}).filter(Boolean).slice(0,15).join('\n');
+  var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
   var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather').order('created_at',{ascending:false}).limit(60);
   var fbNotes=(fbResp.data||[]).filter(function(f){return f.feedback==='note'||f.feedback==='dislike';});
   var fbContext=fbNotes.length>0?'\n\nHER FEEDBACK & PREFERENCES (MANDATORY - read carefully):\n'+fbNotes.slice(0,20).map(function(f){return '- '+(f.reason||f.piece_name)+(f.weather?' [weather: '+f.weather+']':'');}).join('\n'):'';
@@ -3290,7 +3694,7 @@ async function planTravel(){
     return '[ID:'+o.id+'] '+(cat?'['+cat.toUpperCase()+'] ':'')+name;
   }).join('\n');
   var looksList=looks.map(function(o){var desc=o.description||'';try{var p=JSON.parse(desc);desc=p.description||desc;}catch(e){}return '[ID:'+o.id+'] '+o.occasion+' look: '+desc.slice(0,80);}).join('\n');
-  var weatherContext=weather?'WEATHER: '+weather.weatherProfile+' ('+weather.minTemp+'\u00B0\u2013'+weather.maxTemp+'\u00B0C, '+weather.rainyDays+' rainy days)':'No forecast available - plan for typical weather.';
+  var weatherContext=weather&&weather.weatherProfile?('WEATHER'+(weather.assumed?' (ASSUMPTION, not a forecast)':'')+': '+weather.weatherProfile+(weather.maxTemp!=null?' ('+weather.minTemp+'\u00B0\u2013'+weather.maxTemp+'\u00B0C)':'')+(weather.assumption?' '+weather.assumption:'')+' Plan outfits for this profile; if it is warm/hot do NOT force outerwear, if cold/rainy outerwear and closed shoes are mandatory.'):'No forecast available: assume the TYPICAL CLIMATE for '+destination+' in this period from your knowledge, state that assumption clearly in weatherSummary (never as a forecast), and plan for it.';
   // Per-category counts for threshold logic
   var catCounts={top:0,bottom:0,shoes:0,outerwear:0,accessories:0};
   relevantPieces.forEach(function(p){
@@ -3298,7 +3702,7 @@ async function planTravel(){
     if(d.indexOf('| top |')>=0||d.indexOf('| top')>=0)catCounts.top++;
     else if(d.indexOf('| bottom |')>=0||d.indexOf('| bottom')>=0)catCounts.bottom++;
     else if(d.indexOf('| shoes |')>=0||d.indexOf('| shoes')>=0)catCounts.shoes++;
-    else if(d.indexOf('| outerwear |')>=0||d.indexOf('| outerwear')>=0)catCounts.outerwear++;
+    else if(d.indexOf('| outerwear |')>=0||d.indexOf('| outerwear')>=0||isArchivedOuterwearDescription(p.description))catCounts.outerwear++;
     else if(d.indexOf('| accessory |')>=0||d.indexOf('| bag |')>=0||d.indexOf('| jewellery |')>=0)catCounts.accessories++;
   });
   var travelArchiveInstruction;
@@ -3324,27 +3728,71 @@ async function planTravel(){
     var recentWorn=wt.filter(function(e){return e.ts>cutoff;}).map(function(e){return e.name||e.id;}).filter(Boolean);
     if(recentWorn.length)wornTopsContext='\n\nRECENTLY WORN (avoid repeating in this trip):\n'+recentWorn.join(', ');
   }catch(e){}
-  var prompt='Plan a complete trip wardrobe for Isabella.\n\nDESTINATION: '+destination+'\nDATES: '+dateFrom+' to '+dateTo+' ('+tripDays+' days)\nTRIP TYPE: '+(effectiveTravelType||'Not specified')+'\nLUGGAGE: '+(effectiveTravelLuggage||'Not specified')+'\n'+weatherContext+'\n'+(extra?'SPECIFIC EVENTS: '+extra:'')+'\n\n'+travelArchiveInstruction+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None catalogued yet')+'\n\nHER FULL LOOKS:\n'+(looksList||'None yet')+'\n\n'+(tipsStr?'HER STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornTopsContext+'\n\nCRITICAL RULES:\n- NEVER repeat the same top across multiple days. Each top appears ONCE in the entire trip.\n- Bottoms may repeat (max 2-3 times for a long trip). She has '+catCounts.bottom+' bottoms in archive — ALWAYS include a bottom for every non-dress day. A missing bottom is an error.\n- [DRESS] pieces are complete outfits — use in "top" slot, leave bottom empty. NEVER put a dress in the bottom slot.\n- Choose pieces appropriate for the actual weather temperature — wool in warm/hot weather is wrong.\n- The "bottom" slot MUST be filled for every day that does not use a dress.\n- VARIETY: Use a wide range of different pieces. Do not repeat the same combinations you may have suggested before.\n\nTASK: Day-by-day outfits + packing list. Maximize piece reuse for bottoms/outerwear. Every top is unique.\n\nIMPORTANT: In packingList use clean item names only - NO [ID:xxx] prefixes.\n\nRespond ONLY in JSON:\n{"tripTitle":"evocative name","weatherSummary":"one sentence","packingPhilosophy":"one sentence","outfits":[{"day":"Day 1 - Mon 2 Jun","occasion":"Tourism / Evening dinner","outfit":{"top":{"name":"",'+travelTopId+'},"bottom":{"name":"",'+travelBotId+'},"shoes":{"name":"",'+travelShoesId+'},"outerwear":{"name":"",'+travelOutId+'},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":""},...],"packingList":{"tops":["clean item name"],"bottoms":["clean item name"],"shoes":["clean item name"],"outerwear":["clean item name"],"accessories":["clean item name"],"extras":["clean item name"]}}';
-  try{
+  var promptHead='Plan a complete trip wardrobe for Isabella.\n\nDESTINATION: '+destination+'\nDATES: '+dateFrom+' to '+dateTo+' ('+tripDays+' days)\nTRIP TYPE: '+(effectiveTravelType||'Not specified')+'\nLUGGAGE: '+(effectiveTravelLuggage||'Not specified')+'\n'+weatherContext+'\n'+(extra?'SPECIFIC EVENTS: '+extra:'')+'\n\n'+travelArchiveInstruction+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None catalogued yet')+'\n\nHER FULL LOOKS:\n'+(looksList||'None yet')+'\n\n'+STYLE_PROFILE_BLOCK+inspoOutfitContext+'\n\n'+(tipsStr?'HER STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornTopsContext+'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE+'\n\nCRITICAL RULES:\n- NEVER repeat the same top across multiple days. Each top appears ONCE in the entire trip.\n- Bottoms may repeat (max 2-3 times for a long trip). She has '+catCounts.bottom+' bottoms in archive — ALWAYS include a bottom for every non-dress day. A missing bottom is an error.\n- [DRESS] pieces are complete outfits — use in "top" slot, leave bottom empty. NEVER put a dress in the bottom slot.\n- Choose pieces appropriate for the actual weather temperature — wool in warm/hot weather is wrong.\n- The "bottom" slot MUST be filled for every day that does not use a dress.\n- VARIETY: Use a wide range of different pieces. Do not repeat the same combinations you may have suggested before.';
+
+  var eveningLooks=/evening|dinner|night/i.test(extra||'');
+  var buildBatchPrompt=function(range,used,compact){
+    var usedCtx=used&&used.tops.length?'\n\nALREADY USED IN EARLIER DAYS OF THIS TRIP (capsule consistency): tops already worn, NEVER repeat: '+used.tops.join(', ')+'. Bottoms already packed, prefer reusing: '+(used.bottoms.join(', ')||'none')+'. Shoes already packed, prefer reusing: '+(used.shoes.join(', ')||'none')+'.':'';
+    return promptHead+usedCtx+'\n\nTASK: Plan ONLY Day '+range[0]+(range[1]>range[0]?' to Day '+range[1]:'')+' of this '+tripDays+'-day trip'+(eveningLooks?' - TWO outfits per day (one day look, one evening look), so '+(2*(range[1]-range[0]+1))+' outfits in this batch, labelled "Day N - Day" and "Day N - Evening"':' - one outfit per day, '+(range[1]-range[0]+1)+' outfits in this batch')+'. Maximize piece reuse for bottoms/outerwear. Every top is unique across the whole trip. COMPACT OUTPUT: why max '+(compact?'12':'25')+' words, stylistNote max '+(compact?'0':'15')+' words'+(compact?' (leave stylistNote and accessories empty)':'')+', piece names short. packingList: only pieces used in THIS batch, clean names, no [ID:xxx] prefixes.\n\nRespond ONLY in JSON:\n{"tripTitle":"evocative name","weatherSummary":"one sentence'+(weather&&weather.assumed?' stating the climate assumption, not a forecast':'')+'","packingPhilosophy":"one sentence","outfits":[{"day":"Day 1","occasion":"Tourism / Evening dinner","outfit":{"top":{"name":"",'+travelTopId+'},"bottom":{"name":"",'+travelBotId+'},"shoes":{"name":"",'+travelShoesId+'},"outerwear":{"name":"",'+travelOutId+'},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":"","why":"Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors the day), plus weather decision","wardrobeGap":"missing piece or empty string"}],"packingList":{"tops":["clean item name"],"bottoms":["clean item name"],"shoes":["clean item name"],"outerwear":["clean item name"],"accessories":["clean item name"],"extras":["clean item name"]}}';
+  };
+  var callTravelBatch=async function(range,used,compact){
+    var prompt=buildBatchPrompt(range,used,compact);
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();if(!res.ok)throw new Error(data.error||JSON.stringify(data));
-    var rawText=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
-    var result;
-    try{result=JSON.parse(rawText);}catch(parseErr){
-      // Try to salvage truncated JSON by closing open structures
-      var fixed=rawText;
-      // Count unclosed braces/brackets and close them
-      var opens=0;var arr=0;
-      for(var ci=0;ci<fixed.length;ci++){if(fixed[ci]==='{')opens++;else if(fixed[ci]==='}')opens--;else if(fixed[ci]==='[')arr++;else if(fixed[ci]===']')arr--;}
-      // Close last incomplete string if needed
-      if(fixed.lastIndexOf('"')%2!==0)fixed+='"';
-      // Close incomplete object fields
-      if(fixed.charAt(fixed.length-1)===',')fixed=fixed.slice(0,-1);
-      while(arr>0){fixed+=']';arr--;}
-      while(opens>0){fixed+='}';opens--;}
-      try{result=JSON.parse(fixed);}catch(e2){throw new Error('Response was cut off (too long). Try fewer days or turn off Archive Only.');}
+    var rawText=(data.content||[]).map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
+    if(isTruncatedAiResponse(data,rawText)){
+      // Automatic recovery: split the batch, never just error.
+      if(range[1]>range[0]){
+        var mid=Math.floor((range[0]+range[1])/2);
+        var first=await callTravelBatch([range[0],mid],used,compact);
+        var usedAfter=usedPiecesSummary((used&&used._outfits||[]).concat(first.outfits||[]));
+        usedAfter._outfits=(used&&used._outfits||[]).concat(first.outfits||[]);
+        var second=await callTravelBatch([mid+1,range[1]],usedAfter,compact);
+        return mergeTravelResults([first,second]);
+      }
+      if(!compact)return callTravelBatch(range,used,true);
+      throw new Error('The plan kept getting cut off. Your trip details are still here - tap Plan My Wardrobe to try again.');
     }
-    window._travelFeedbackContext={destination:destination,weather:weather,tripDays:tripDays,travelType:travelType,travelLuggage:travelLuggage};
+    return JSON.parse(rawText);
+  };
+  var prompt=buildBatchPrompt([1,tripDays],null,false);
+  try{
+    btn.textContent='Planning your wardrobe...';
+    var chunks=chunkTripDays(tripDays,travelBatchSize(tripDays,extra));
+    var parts=[],accumulated=[];
+    for(var ci2=0;ci2<chunks.length;ci2++){
+      btn.textContent='Planning days '+chunks[ci2][0]+(chunks[ci2][1]>chunks[ci2][0]?'\u2013'+chunks[ci2][1]:'')+' of '+tripDays+'...';
+      var usedSoFar=usedPiecesSummary(accumulated);usedSoFar._outfits=accumulated;
+      var part=await callTravelBatch(chunks[ci2],usedSoFar,false);
+      parts.push(part);accumulated=accumulated.concat(part.outfits||[]);
+    }
+    var result=mergeTravelResults(parts);
+    var rawText=JSON.stringify(result);
+    // Parity validator: silent retry once, then deterministic repair.
+    try{
+      var travelEntries=function(res){return (res.outfits||[]).map(function(d,i){return {label:d.day||('Day '+(i+1)),outfit:d.outfit||{},weather:weather?weather.weatherProfile:'',notes:extra,why:d.why||'',stylistNote:d.stylistNote||'',wardrobeGap:d.wardrobeGap||''};});};
+      var travelViolations=validateParityEntries(travelEntries(result));
+      if(travelViolations.length&&(result.outfits||[]).length<=4){
+        console.warn('Travel parity violations, asking the AI again:',travelViolations);
+        try{
+          var tres2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:rawText},{role:'user',content:parityRetryInstruction(travelViolations)}]})});
+          var td2=await tres2.json();
+          if(td2.content){var tt2=td2.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();var tp2=JSON.parse(tt2);if(tp2.outfits&&tp2.outfits.length)result=tp2;}
+        }catch(te){console.warn('Travel parity retry failed, keeping first answer',te);}
+        var travelRemaining=validateParityEntries(travelEntries(result));
+        if(travelRemaining.length){
+          console.warn('Travel parity violations remain; applying repair:',travelRemaining);
+          var repairedDays=repairParityEntries(travelEntries(result));
+          repairedDays.forEach(function(en,i){if(result.outfits[i]){result.outfits[i].outfit=en.outfit;result.outfits[i].wardrobeGap=en.wardrobeGap;}});
+        }
+      }
+      if(travelViolations.length&&(result.outfits||[]).length>4){
+        var repairedBig=repairParityEntries(travelEntries(result));
+        repairedBig.forEach(function(en,i){if(result.outfits[i]){result.outfits[i].outfit=en.outfit;result.outfits[i].wardrobeGap=en.wardrobeGap;}});
+      }
+    }catch(ve){console.warn('Travel parity validation skipped',ve);}
+    window._travelFeedbackContext={destination:destination,weather:weather,tripDays:tripDays,travelType:travelType,travelLuggage:travelLuggage,extra:extra,archiveOnly:travelArchiveOnly,inspoContext:inspoOutfitContext};
+    seedRedoHistory(result.outfits);
     window._lastTravelResult=result;
     window._lastTravelPieces=relevantPieces;
     renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather);
@@ -3352,7 +3800,7 @@ async function planTravel(){
 }
 function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather){
   // Fix day labels using actual dates
-  if(result.outfits&&dateFrom){
+  if(result.outfits&&dateFrom&&result.outfits.length<=tripDays){
     var days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
     var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     result.outfits.forEach(function(day,i){
@@ -3365,14 +3813,15 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
   document.getElementById('travel-result-title').textContent=result.tripTitle||'Your Trip Wardrobe';
   var allOutfits=window._lastOutfits||[];var html='';
   html+='<div style="background:#f5f5f5;border-left:3px solid #000;padding:18px 20px;margin-bottom:28px">';
-  if(weather)html+='<div style="font-size:15px;font-weight:700;color:#000;margin-bottom:6px">'+weather.weatherProfile+'</div>';
+  if(weather&&weather.weatherProfile)html+='<div style="font-size:15px;font-weight:700;color:#000;margin-bottom:6px">'+weather.weatherProfile+(weather.assumed?' (assumed typical climate, not a forecast)':'')+'</div>';if(result.weatherSummary)html+='<div style="font-size:15px;color:#444;font-style:italic;margin-bottom:6px">'+result.weatherSummary+'</div>';
   html+='<div style="font-size:15px;color:#444;font-style:italic;line-height:1.6">'+(result.packingPhilosophy||'')+'</div></div>';
   if(result.outfits&&result.outfits.length){
     html+='<div class="section-label" style="margin-bottom:18px">Day by Day</div>';
     var dayIdx=0;
     window._travelOutfitContext={};
     result.outfits.forEach(function(day){
-      html+='<div class="travel-day-card"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+day.day+'</div><div class="travel-day-occasion">'+day.occasion+'</div></div><div style="display:flex;gap:6px;flex-shrink:0;padding-top:4px"><button id="worn-'+dayIdx+'" onclick="markTravelDayWorn('+dayIdx+',\''+day.day.replace(/'/g,'')+'\')" style="padding:7px 12px;border:1px solid #4a7a5a;background:#fff;color:#4a7a5a;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#10003; Wore it</button><button onclick="regenerateTravelDay('+dayIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#8635; Redo</button></div></div>';
+      html+='<div class="travel-day-card"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+day.day+'</div><div class="travel-day-occasion">'+day.occasion+'</div></div><div style="display:flex;gap:6px;flex-shrink:0;padding-top:4px"><button id="worn-'+dayIdx+'" onclick="markTravelDayWorn('+dayIdx+',\''+day.day.replace(/'/g,'')+'\')" style="padding:7px 12px;border:1px solid #4a7a5a;background:#fff;color:#4a7a5a;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#10003; Wore it</button><button id="travel-redo-btn-'+dayIdx+'" onclick="regenerateTravelDay('+dayIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#8635; Redo</button></div></div>';
+      html+='<div id="travel-redo-status-'+dayIdx+'" style="display:none;margin:8px 0;padding:10px 14px;font-size:14px;font-style:italic"></div>';
       var o=day.outfit||{};
       // Build full outfit summary for this day
       var outfitSummary=day.day+' ('+day.occasion+'): ';
@@ -3404,7 +3853,9 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
         html+='</div></div>';
       });
       dayIdx++;
+      if(day.why)html+='<div class="travel-stylist-note">Why: '+day.why+'</div>';
       if(day.stylistNote)html+='<div class="travel-stylist-note">'+day.stylistNote+'</div>';
+      if(day.wardrobeGap)html+='<div class="travel-stylist-note">'+day.wardrobeGap+'</div>';
       html+='</div>';
     });
   }
@@ -3506,39 +3957,89 @@ function markTravelDayWorn(dayIdx,dayLabel){
   }catch(e){}
 }
 async function regenerateTravelDay(dayIdx){
-  var redoBtns=document.querySelectorAll('[onclick="regenerateTravelDay('+dayIdx+')"]');
-  redoBtns.forEach(function(b){b.textContent='...';b.disabled=true;});
+  window._redoInFlight=window._redoInFlight||{};
+  var flightKey='travel-'+dayIdx;
+  if(window._redoInFlight[flightKey])return;
+  var btn=document.getElementById('travel-redo-btn-'+dayIdx);
+  var status=document.getElementById('travel-redo-status-'+dayIdx);
   var result=window._lastTravelResult;
   var ctx=window._travelFeedbackContext||{};
-  if(!result||!result.outfits||!result.outfits[dayIdx]){redoBtns.forEach(function(b){b.textContent='\u21B5 Redo';b.disabled=false;});return;}
+  var showStatus=function(text,isError){
+    if(!status)return;
+    status.style.display='block';status.textContent=text;
+    status.style.background=isError?'#fdf0f0':'#f5f5f5';
+    status.style.borderLeft=isError?'3px solid #c0392b':'3px solid #000';
+    status.style.color=isError?'#c0392b':'#444';
+  };
+  if(!result||!result.outfits||!result.outfits[dayIdx]){showStatus('Redo failed: that outfit is no longer available. Plan the trip again.',true);return;}
+  window._redoInFlight[flightKey]=true;
   var day=result.outfits[dayIdx];
-  var usedTops=result.outfits.filter(function(d,i){return i!==dayIdx;}).map(function(d){return d.outfit&&d.outfit.top?d.outfit.top.name:'';}).filter(Boolean);
-  // Also exclude pieces already shown in other days
-  var usedPieceIds=[];
-  result.outfits.forEach(function(d,i){if(i===dayIdx)return;var o=d.outfit||{};['top','bottom','shoes','outerwear'].forEach(function(k){if(o[k]&&o[k].wardrobeId)usedPieceIds.push(String(o[k].wardrobeId));});});
-  var weatherCtx=ctx.weather?ctx.weather.weatherProfile:'';
-  var piecesList=(window._lastTravelPieces||[]).map(function(o){
-    var parts=(o.description||'').split(' | ');
-    return '[ID:'+o.id+'] '+(parts[1]?'['+parts[1].toUpperCase()+'] ':'')+parts[0];
-  }).join('\n');
-  // Get feedback
-  var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(20);
-  var fbNotes=(fbResp.data||[]).filter(function(f){return f.reason;}).map(function(f){return '- '+f.reason;}).join('\n');
-  var fbSection=fbNotes?'\n\nHER FEEDBACK (mandatory):\n'+fbNotes:'';
-  // Per-category ID requirement
-  var catCts={top:0,bottom:0,shoes:0};
-  (window._lastTravelPieces||[]).forEach(function(p){var d=(p.description||'').toLowerCase();var c=d.split(' | ')[1]||'';if(c.indexOf('top')>=0)catCts.top++;else if(c.indexOf('bottom')>=0)catCts.bottom++;else if(c.indexOf('shoes')>=0)catCts.shoes++;});
-  var topId=catCts.top>=1?'"wardrobeId":"REQUIRED real ID"':'"wardrobeId":"ID or null"';
-  var botId=catCts.bottom>=1?'"wardrobeId":"REQUIRED real ID"':'"wardrobeId":"ID or null"';
-  var shoId=catCts.shoes>=10?'"wardrobeId":"REQUIRED real ID"':'"wardrobeId":"ID or null"';
+  var kind=redoSlotKind(day);
+  if(btn){btn.textContent='Redoing...';btn.disabled=true;}
+  showStatus('Finding a different '+kind+' look...',false);
   try{
-    var prompt='Suggest a DIFFERENT outfit for: '+day.day+' ('+day.occasion+'). Weather: '+weatherCtx+'.\nALREADY USED TOPS THIS TRIP - do not repeat: '+usedTops.join(', ')+'\nALREADY USED IDs IN OTHER DAYS - avoid repeating: '+usedPieceIds.join(', ')+'\nWARDROBE:\n'+piecesList+fbSection+'\nChoose pieces that differ from what was already suggested. Be creative.\nRespond ONLY in JSON: {"top":{"name":"",'+topId+'},"bottom":{"name":"",'+botId+'},"shoes":{"name":"",'+shoId+'},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}}';
-    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:800,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
-    var data=await res.json();
-    var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
-    result.outfits[dayIdx].outfit=JSON.parse(raw);
+    var others=result.outfits.filter(function(d,i){return i!==dayIdx;});
+    var usedTops=others.map(function(d){return d.outfit&&d.outfit.top?d.outfit.top.name:'';}).filter(Boolean);
+    var capsulePieces=[];
+    others.forEach(function(d){['bottom','shoes','outerwear'].forEach(function(k){var pc=d.outfit&&d.outfit[k];if(pc&&pc.name)capsulePieces.push(k+': '+pc.name);});});
+    var pieces=window._lastTravelPieces||[];
+    var validIds={};pieces.forEach(function(o){validIds[String(o.id)]=true;});
+    var piecesList=pieces.map(function(o){
+      var parts=(o.description||'').split(' | ');
+      return '[ID:'+o.id+'] '+(parts[1]?'['+parts[1].toUpperCase()+'] ':'')+parts[0];
+    }).join('\n');
+    var fbSection='';
+    try{
+      var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(20);
+      var fbNotes=(fbResp.data||[]).filter(function(f){return f.reason;}).map(function(f){return '- '+f.reason;}).join('\n');
+      if(fbNotes)fbSection='\n\nHER FEEDBACK (mandatory):\n'+fbNotes;
+    }catch(fe){console.warn('Redo feedback fetch failed, continuing without it',fe);}
+    var weatherText=ctx.weather?(ctx.weather.weatherProfile+(ctx.weather.assumed?' (assumed typical climate, not a forecast)':'')+(ctx.weather.maxTemp!=null?' ('+ctx.weather.minTemp+'\u00B0\u2013'+ctx.weather.maxTemp+'\u00B0C)':'')+(ctx.weather.assumption?' '+ctx.weather.assumption:'')):'';
+    var archiveOnly=ctx.archiveOnly!==undefined?ctx.archiveOnly:travelArchiveOnly;
+    var redoOpts={
+      kind:kind,label:day.day,occasion:day.occasion,weather:weatherText,
+      notes:ctx.extra||'',rejectedOutfit:day.outfit,history:redoHistoryFor(day),usedTops:usedTops,
+      capsulePieces:capsulePieces,piecesList:piecesList,feedbackSection:fbSection,
+      archiveOnly:archiveOnly,inspoContext:ctx.inspoContext||''
+    };
+    var prompt=buildRedoPrompt(redoOpts);
+    var outcome=await fetchRedoCandidate(fetch,prompt,{
+      promptOpts:redoOpts,
+      rejectedOutfit:day.outfit,history:redoOpts.history,usedTops:usedTops,validIds:pieces.length?validIds:null,
+      parityEntries:function(candidate){
+        return result.outfits.map(function(d,i){
+          var isTarget=i===dayIdx;
+          return {label:d.day||('Day '+(i+1)),outfit:isTarget?candidate.outfit:(d.outfit||{}),
+            weather:ctx.weather?ctx.weather.weatherProfile:'',notes:ctx.extra||'',
+            why:isTarget?candidate.why:(d.why||''),stylistNote:isTarget?candidate.stylistNote:(d.stylistNote||''),
+            wardrobeGap:isTarget?candidate.wardrobeGap:(d.wardrobeGap||'')};
+        });
+      }
+    });
+    var candidate=outcome.candidate;
+    if(outcome.violations.length){
+      var hard=redoHardViolations(outcome.violations,candidate);
+      if(hard.length)throw new Error('The AI kept returning an outfit that breaks the rules ('+hard[0].message+')');
+      var entries=result.outfits.map(function(d,i){
+        var isTarget=i===dayIdx;
+        return {label:d.day||('Day '+(i+1)),outfit:isTarget?candidate.outfit:(d.outfit||{}),
+          weather:ctx.weather?ctx.weather.weatherProfile:'',notes:ctx.extra||'',
+          why:isTarget?candidate.why:(d.why||''),stylistNote:isTarget?candidate.stylistNote:(d.stylistNote||''),
+          wardrobeGap:isTarget?candidate.wardrobeGap:(d.wardrobeGap||'')};
+      });
+      var repaired=repairParityEntries(entries)[dayIdx];
+      candidate={outfit:repaired.outfit,why:candidate.why,stylistNote:candidate.stylistNote,wardrobeGap:repaired.wardrobeGap};
+    }
+    applyRedoResult(result.outfits,dayIdx,candidate);
+    window._lastTravelResult=result;
     renderTravelResult(result,ctx.destination||'',null,null,ctx.tripDays,ctx.weather);
-  }catch(e){redoBtns.forEach(function(b){b.textContent='\u21B5 Redo';b.disabled=false;});}
+  }catch(e){
+    console.warn('Travel redo failed',e);
+    if(btn){btn.innerHTML='&#8635; Redo';btn.disabled=false;}
+    showStatus('Redo failed: '+((e&&e.message)||'something went wrong')+' Tap Redo to try again.',true);
+  }finally{
+    delete window._redoInFlight[flightKey];
+  }
 }
 function saveTripPlan(){
   var result=window._lastTravelResult;
@@ -3585,6 +4086,7 @@ function loadSavedTrip(id){
     var saved=JSON.parse(localStorage.getItem('wb_savedTrips')||'[]');
     var trip=saved.find(function(t){return t.id===id;});
     if(!trip)return;
+    ensureRedoHistory(trip.result&&trip.result.outfits);
     window._lastTravelResult=trip.result;
     window._travelFeedbackContext=trip.ctx;
     var ctx=trip.ctx||{};
@@ -3778,9 +4280,11 @@ async function composePlanAhead(){
     window._lastOutfits=outfits;
     var pieces=outfits.filter(function(o){return o.photo_type==='Individual Piece';});
     var looks=outfits.filter(function(o){return o.photo_type!=='Individual Piece';});
-    var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(30);
-    var textTips=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'))&&(i.type==='text'||!i.type);});
+    var inspoResp=await sb.from('inspiration').select('type,text_content,ai_summary').order('created_at',{ascending:false}).limit(80);
+    var regularInspo=(inspoResp.data||[]).filter(function(i){return !((i.text_content||'').startsWith('INFLUENCER:'));});
+    var textTips=regularInspo.filter(function(i){return i.type==='text'||!i.type;});
     var tipsStr=textTips.map(function(i){return '- '+(i.ai_summary||(i.text_content||'').split('\n')[0]);}).filter(Boolean).slice(0,15).join('\n');
+    var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
     var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather').order('created_at',{ascending:false}).limit(40);
     var fbNotes=(fbResp.data||[]).filter(function(f){return f.feedback==='note'||f.feedback==='dislike';});
     var fbContext=fbNotes.length?'\n\nHER FEEDBACK:\n'+fbNotes.slice(0,15).map(function(f){return '- '+(f.reason||f.piece_name);}).join('\n'):'';
@@ -3791,11 +4295,31 @@ async function composePlanAhead(){
       var d=new Date(e.date);var days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
       return 'Event '+(i+1)+': '+days[d.getDay()]+' '+d.getDate()+' '+months[d.getMonth()]+' | '+e.occasion+' | '+e.weather+(e.note?' | Note: '+e.note:'')+(e.anchorPiece?' | MUST START FROM THIS PIECE: "'+e.anchorPiece+'" — find the closest matching [ID:xxx] in her wardrobe below and use it, do not substitute a different piece':'');
     }).join('\n');
-    var prompt='Plan outfits for Isabella for these upcoming events:\n\n'+eventsStr+'\n\n'+archiveInstr+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None yet')+'\n\n'+(tipsStr?'STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornCtx+'\n\nRULES:\n1) Do NOT repeat the same top across different events. Each top appears once.\n2) If an event says "MUST START FROM THIS PIECE", that exact piece (or its closest match in her wardrobe) MUST appear in the outfit for that event — this overrides variety rules.\n\nRespond ONLY in JSON:\n{"planTitle":"short evocative title","events":[{"eventIndex":0,"dayLabel":"Mon 16 Jun","occasion":"Work","outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":""},...]}\n';
+    var prompt='Plan outfits for Isabella for these upcoming events:\n\n'+eventsStr+'\n\n'+archiveInstr+'\n\nHER WARDROBE PIECES:\n'+(piecesList||'None yet')+'\n\n'+STYLE_PROFILE_BLOCK+inspoOutfitContext+'\n\n'+(tipsStr?'STYLE RULES:\n'+tipsStr+'\n\n':'')+fbContext+wornCtx+'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE+'\n\nRULES:\n1) Do NOT repeat the same top across different events. Each top appears once. Bottoms/outerwear/shoes may repeat as capsule pieces; no identical full outfit across events without a capsule rationale in why.\n2) If an event says "MUST START FROM THIS PIECE", that exact piece (or its closest match in her wardrobe) MUST appear in the outfit for that event — this overrides variety rules.\n\nRespond ONLY in JSON:\n{"planTitle":"short evocative title","events":[{"eventIndex":0,"dayLabel":"Mon 16 Jun","occasion":"Work","outfit":{"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}},"stylistNote":"","why":"Based on your saved inspiration INSPO-n: <short description> (when an inspiration anchors the event), plus weather decision","wardrobeGap":"missing piece or empty string"},...]}\n';
     var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
     var data=await res.json();if(!res.ok)throw new Error(data.error||JSON.stringify(data));
-    var result=JSON.parse(data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim());
-    window._lastPlanResult=result;window._lastPlanEvents=planEvents.slice();
+    var planRawText=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
+    var result=JSON.parse(planRawText);
+    try{
+      var planEntries=function(res){return (res.events||[]).map(function(ev,i){var pe=planEvents[ev.eventIndex!==undefined?ev.eventIndex:i]||planEvents[i]||{};return {label:ev.dayLabel||('Event '+(i+1)),outfit:ev.outfit||{},weather:pe.weather||'',notes:(pe.note||'')+(pe.anchorPiece?' MUST START FROM THIS PIECE: '+pe.anchorPiece:''),why:ev.why||'',stylistNote:ev.stylistNote||'',wardrobeGap:ev.wardrobeGap||''};});};
+      var planViolations=validateParityEntries(planEntries(result));
+      if(planViolations.length){
+        console.warn('Plan parity violations, asking the AI again:',planViolations);
+        try{
+          var pres2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:6000,system:USER_PROFILE,messages:[{role:'user',content:prompt},{role:'assistant',content:planRawText},{role:'user',content:parityRetryInstruction(planViolations)}]})});
+          var pd2=await pres2.json();
+          if(pd2.content){var pt2=pd2.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();var pp2=JSON.parse(pt2);if(pp2.events&&pp2.events.length)result=pp2;}
+        }catch(pe2){console.warn('Plan parity retry failed, keeping first answer',pe2);}
+        var planRemaining=validateParityEntries(planEntries(result));
+        if(planRemaining.length){
+          console.warn('Plan parity violations remain; applying repair:',planRemaining);
+          var repairedEvents=repairParityEntries(planEntries(result));
+          repairedEvents.forEach(function(en,i){if(result.events[i]){result.events[i].outfit=en.outfit;result.events[i].wardrobeGap=en.wardrobeGap;}});
+        }
+      }
+    }catch(ve2){console.warn('Plan parity validation skipped',ve2);}
+    seedRedoHistory(result.events);
+    window._lastPlanResult=result;window._lastPlanEvents=planEvents.slice();window._lastPlanArchiveOnly=planArchiveOnly;window._lastPlanInspoContext=inspoOutfitContext;
     // Batch-load images
     var neededIds=[];
     if(result.events){result.events.forEach(function(ev){var o=ev.outfit||{};['top','bottom','shoes','outerwear','accessories'].forEach(function(k){if(o[k]&&o[k].wardrobeId)neededIds.push(o[k].wardrobeId);});});}
@@ -3818,7 +4342,8 @@ function renderPlanResult(result){
     result.events.forEach(function(ev,evIdx){
       var planEv=window._lastPlanEvents[ev.eventIndex!==undefined?ev.eventIndex:evIdx]||window._lastPlanEvents[evIdx]||{};
       html+='<div class="travel-day-card">';
-      html+='<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+ev.dayLabel+'</div><div class="travel-day-occasion">'+ev.occasion+'</div></div><button onclick="regeneratePlanEvent('+evIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0">&#8635; Redo</button></div>';
+      html+='<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+ev.dayLabel+'</div><div class="travel-day-occasion">'+ev.occasion+'</div></div><button id="plan-redo-btn-'+evIdx+'" onclick="regeneratePlanEvent('+evIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0">&#8635; Redo</button></div>';
+      html+='<div id="plan-redo-status-'+evIdx+'" style="display:none;margin:8px 0;padding:10px 14px;font-size:14px;font-style:italic"></div>';
       var o=ev.outfit||{};
       // Build full outfit summary for feedback context
       var outfitSummary=ev.dayLabel+' ('+ev.occasion+'): ';
@@ -3848,7 +4373,9 @@ function renderPlanResult(result){
         html+='<button onclick="savePlanDislike(\''+pieceKey+'\',\''+safePieceName+'\')" style="padding:8px 14px;background:#000;border:none;color:#fff;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">Save</button>';
         html+='</div></div>';
       });
+      if(ev.why)html+='<div class="travel-stylist-note">Why: '+ev.why+'</div>';
       if(ev.stylistNote)html+='<div class="travel-stylist-note">'+ev.stylistNote+'</div>';
+      if(ev.wardrobeGap)html+='<div class="travel-stylist-note">'+ev.wardrobeGap+'</div>';
       // Full-look feedback box per event
       html+='<div class="voice-feedback-box" style="margin-top:16px">';
       html+='<div class="voice-feedback-title">Feedback on this look</div>';
@@ -3910,38 +4437,91 @@ async function savePlanLookFeedback(evIdx,outfitSummary){
 }
 
 async function regeneratePlanEvent(evIdx){
-  var redoBtns=document.querySelectorAll('[onclick="regeneratePlanEvent('+evIdx+')"]');
-  redoBtns.forEach(function(b){b.textContent='...';b.disabled=true;});
+  window._redoInFlight=window._redoInFlight||{};
+  var flightKey='plan-'+evIdx;
+  if(window._redoInFlight[flightKey])return;
+  var btn=document.getElementById('plan-redo-btn-'+evIdx);
+  var status=document.getElementById('plan-redo-status-'+evIdx);
   var result=window._lastPlanResult;
-  var planEv=window._lastPlanEvents&&window._lastPlanEvents[evIdx];
-  if(!result||!result.events||!result.events[evIdx]||!planEv){redoBtns.forEach(function(b){b.innerHTML='&#8635; Redo';b.disabled=false;});return;}
-  var ev=result.events[evIdx];
-  var usedTops=result.events.filter(function(e,i){return i!==evIdx;}).map(function(e){return e.outfit&&e.outfit.top?e.outfit.top.name:'';}).filter(Boolean);
-  var usedPieceIds=[];
-  result.events.forEach(function(e,i){if(i===evIdx)return;var o=e.outfit||{};['top','bottom','shoes','outerwear'].forEach(function(k){if(o[k]&&o[k].wardrobeId)usedPieceIds.push(String(o[k].wardrobeId));});});
-  var piecesList=(window._lastOutfits||[]).filter(function(o){return o.photo_type==='Individual Piece';}).map(function(o){
-    var parts=(o.description||'').split(' | ');
-    return '[ID:'+o.id+'] '+(parts[1]?'['+parts[1].toUpperCase()+'] ':'')+parts[0];
-  }).join('\n');
-  var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(20);
-  var fbNotes=(fbResp.data||[]).filter(function(f){return f.reason;}).map(function(f){return '- '+f.reason;}).join('\n');
-  var fbSection=fbNotes?'\n\nHER FEEDBACK (mandatory):\n'+fbNotes:'';
-  var anchorLine=planEv.anchorPiece?'\nMUST START FROM THIS PIECE: "'+planEv.anchorPiece+'" — find the closest matching [ID:xxx] below and use it.':'';
+  var showStatus=function(text,isError){
+    if(!status)return;
+    status.style.display='block';status.textContent=text;
+    status.style.background=isError?'#fdf0f0':'#f5f5f5';
+    status.style.borderLeft=isError?'3px solid #c0392b':'3px solid #000';
+    status.style.color=isError?'#c0392b':'#444';
+  };
+  var ev=result&&result.events?result.events[evIdx]:null;
+  var planEv=ev&&window._lastPlanEvents?window._lastPlanEvents[ev.eventIndex!==undefined?ev.eventIndex:evIdx]:null;
+  if(!ev||!planEv){showStatus('Redo failed: that event is no longer available. Plan again.',true);return;}
+  window._redoInFlight[flightKey]=true;
+  var kind=/evening|dinner|night/i.test(String(ev.occasion||'')+' '+String(planEv.occasion||''))?'evening':redoSlotKind(ev);
+  if(btn){btn.textContent='Redoing...';btn.disabled=true;}
+  showStatus('Finding a different '+kind+' look...',false);
   try{
-    var prompt='Suggest a DIFFERENT outfit for: '+ev.dayLabel+' ('+ev.occasion+'). Weather: '+(planEv.weather||'Mild')+'.'+anchorLine+'\nALREADY USED TOPS - do not repeat: '+usedTops.join(', ')+'\nALREADY USED IDs - avoid repeating: '+usedPieceIds.join(', ')+'\nWARDROBE:\n'+piecesList+fbSection+'\nChoose pieces that differ from what was already suggested. Be creative.\nRespond ONLY in JSON: {"top":{"name":"","wardrobeId":"ID or null"},"bottom":{"name":"","wardrobeId":"ID or null"},"shoes":{"name":"","wardrobeId":"ID or null"},"outerwear":{"name":"","wardrobeId":"ID or null"},"accessories":{"name":"","wardrobeId":"ID or null"}}';
-    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:800,system:USER_PROFILE,messages:[{role:'user',content:prompt}]})});
-    var data=await res.json();
-    var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
-    var newOutfit=JSON.parse(raw);
-    result.events[evIdx].outfit=newOutfit;
-    // Load images for any new wardrobeIds
-    var neededIds=[];['top','bottom','shoes','outerwear','accessories'].forEach(function(k){if(newOutfit[k]&&newOutfit[k].wardrobeId)neededIds.push(newOutfit[k].wardrobeId);});
+    var others=result.events.filter(function(e,i){return i!==evIdx;});
+    var usedTops=others.map(function(e){return e.outfit&&e.outfit.top?e.outfit.top.name:'';}).filter(Boolean);
+    var capsulePieces=[];
+    others.forEach(function(e){['bottom','shoes','outerwear'].forEach(function(k){var pc=e.outfit&&e.outfit[k];if(pc&&pc.name)capsulePieces.push(k+': '+pc.name);});});
+    var pieces=(window._lastOutfits||[]).filter(function(o){return o.photo_type==='Individual Piece';});
+    var validIds={};pieces.forEach(function(o){validIds[String(o.id)]=true;});
+    var piecesList=pieces.map(function(o){
+      var parts=(o.description||'').split(' | ');
+      return '[ID:'+o.id+'] '+(parts[1]?'['+parts[1].toUpperCase()+'] ':'')+parts[0];
+    }).join('\n');
+    var fbSection='';
+    try{
+      var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(20);
+      var fbNotes=(fbResp.data||[]).filter(function(f){return f.reason;}).map(function(f){return '- '+f.reason;}).join('\n');
+      if(fbNotes)fbSection='\n\nHER FEEDBACK (mandatory):\n'+fbNotes;
+    }catch(fe){console.warn('Redo feedback fetch failed, continuing without it',fe);}
+    var archiveOnly=window._lastPlanArchiveOnly!==undefined?window._lastPlanArchiveOnly:planArchiveOnly;
+    var redoOpts={
+      kind:kind,label:ev.dayLabel,occasion:ev.occasion||planEv.occasion,
+      weather:planEv.weather||'Mild',notes:planEv.note||'',anchorPiece:planEv.anchorPiece||'',
+      rejectedOutfit:ev.outfit,history:redoHistoryFor(ev),usedTops:usedTops,capsulePieces:capsulePieces,
+      piecesList:piecesList,feedbackSection:fbSection,archiveOnly:archiveOnly,
+      inspoContext:window._lastPlanInspoContext||''
+    };
+    var prompt=buildRedoPrompt(redoOpts);
+    var planEntriesFor=function(candidate){
+      return result.events.map(function(e,i){
+        var pe=window._lastPlanEvents[e.eventIndex!==undefined?e.eventIndex:i]||{};
+        var isTarget=i===evIdx;
+        return {label:e.dayLabel||('Event '+(i+1)),outfit:isTarget?candidate.outfit:(e.outfit||{}),
+          weather:pe.weather||'',notes:(pe.note||'')+(pe.anchorPiece?' MUST START FROM THIS PIECE: '+pe.anchorPiece:''),
+          why:isTarget?candidate.why:(e.why||''),stylistNote:isTarget?candidate.stylistNote:(e.stylistNote||''),
+          wardrobeGap:isTarget?candidate.wardrobeGap:(e.wardrobeGap||'')};
+      });
+    };
+    var outcome=await fetchRedoCandidate(fetch,prompt,{
+      promptOpts:redoOpts,
+      rejectedOutfit:ev.outfit,history:redoOpts.history,usedTops:usedTops,anchorPiece:planEv.anchorPiece||'',
+      validIds:pieces.length?validIds:null,parityEntries:planEntriesFor
+    });
+    var candidate=outcome.candidate;
+    if(outcome.violations.length){
+      var hard=redoHardViolations(outcome.violations,candidate);
+      if(hard.length)throw new Error('The AI kept returning an outfit that breaks the rules ('+hard[0].message+')');
+      var repaired=repairParityEntries(planEntriesFor(candidate))[evIdx];
+      candidate={outfit:repaired.outfit,why:candidate.why,stylistNote:candidate.stylistNote,wardrobeGap:repaired.wardrobeGap};
+    }
+    applyRedoResult(result.events,evIdx,candidate);
+    window._lastPlanResult=result;
+    var neededIds=[];['top','bottom','shoes','outerwear','accessories'].forEach(function(k){var pc=candidate.outfit[k];if(pc&&pc.wardrobeId)neededIds.push(pc.wardrobeId);});
     if(neededIds.length){
-      var ir=await imgRows(neededIds);
-      if(ir.data){ir.data.forEach(function(row){var item=(window._lastOutfits||[]).find(function(x){return x.id===row.id;});if(item)item.image_data=row.image_data||null;});}
+      try{
+        var ir=await imgRows(neededIds);
+        if(ir.data){ir.data.forEach(function(row){var item=(window._lastOutfits||[]).find(function(x){return x.id===row.id;});if(item)item.image_data=row.image_data||null;});}
+      }catch(ie){console.warn('Redo image load failed',ie);}
     }
     renderPlanResult(result);
-  }catch(e){redoBtns.forEach(function(b){b.innerHTML='&#8635; Redo';b.disabled=false;});}
+  }catch(e){
+    console.warn('Plan redo failed',e);
+    if(btn){btn.innerHTML='&#8635; Redo';btn.disabled=false;}
+    showStatus('Redo failed: '+((e&&e.message)||'something went wrong')+' Tap Redo to try again.',true);
+  }finally{
+    delete window._redoInFlight[flightKey];
+  }
 }
 
 function savePlanAhead(){
