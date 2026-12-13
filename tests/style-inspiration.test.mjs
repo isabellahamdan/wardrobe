@@ -23,6 +23,17 @@ test('style profile is color-forward and archive-grounded', () => {
   assert.ok(STYLE_PROFILE_BLOCK.length < 1600, 'profile block stays compact');
 });
 
+test('palette: navy preferred for purchases, owned colorful pieces still styled', () => {
+  assert.match(STYLE_PROFILE_BLOCK, /navy\/blue is especially flattering and preferred for future purchases/);
+  assert.match(STYLE_PROFILE_BLOCK, /owns and loves orange, hot pink/);
+  assert.match(STYLE_PROFILE_BLOCK, /never exclude an owned piece just for its color/);
+  // General profile (Travel/Plan too): flattery guidance, not a wearing ban.
+  assert.doesNotMatch(html, /AVOID: Orange/);
+  assert.match(html, /LESS FLATTERING \(for future purchases prefer BEST COLORS, especially navy\/blue\)/);
+  assert.match(html, /NOT a wearing ban/);
+  assert.match(html, /never exclude them just for color/);
+});
+
 test('inspiration outfits are numbered, recent-first, URL lines stripped', () => {
   const out = buildInspirationOutfitContext([
     { type: 'photo', ai_summary: 'Burgundy knit with wide-leg trousers and loafers', text_content: 'https://www.instagram.com/reel/x' },

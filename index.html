@@ -961,7 +961,7 @@ var SUPABASE_URL='https://yuxrzkqnyretndegkbip.supabase.co';
 var SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl1eHJ6a3FueXJldG5kZWdrYmlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk2NDYwOTYsImV4cCI6MjA5NTIyMjA5Nn0.szoFwVC6qsxdehJuoHaNgz79wYw5gqkydoUskGRFYOY';
 var sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 
-var USER_PROFILE="You are Isabella's personal stylist AI.\nPHYSICAL: Dark curly hair, neutral-cool olive skin, dark brown eyes, slim toned figure, always red nails.\nBEST COLORS: Deep Burgundy, Navy, Royal Blue, Soft Teal, Slate Blue, Lavender Gray, Deep Plum, Cool Taupe, Dusty Rose, Black, White, Chocolate Brown, Caramel.\nAVOID: Orange, Rust, Bright Yellow, Warm Camel, Neons, Hot Pink.\nSTYLE: Feminine-sensual European chic. Wide-leg trousers, midi skirts, wrap skirts, mini with boots. Layered necklaces, hoop earrings. Knee-high boots, strappy heels. Trench coat is her hero. Animal print as edgy accent.\nCOMMUNICATION: Direct and pragmatic. For pieces NOT in her wardrobe, give a vivid visual description so she can picture it exactly.";
+var USER_PROFILE="You are Isabella's personal stylist AI.\nPHYSICAL: Dark curly hair, neutral-cool olive skin, dark brown eyes, slim toned figure, always red nails.\nBEST COLORS: Deep Burgundy, Navy, Royal Blue, Soft Teal, Slate Blue, Lavender Gray, Deep Plum, Cool Taupe, Dusty Rose, Black, White, Chocolate Brown, Caramel.\nLESS FLATTERING (for future purchases prefer BEST COLORS, especially navy/blue): Orange, Rust, Bright Yellow, Warm Camel, Neons, Hot Pink. This is NOT a wearing ban: she owns and loves colorful pieces in these colors and will keep wearing them - style owned pieces grounded with black/navy/neutrals, never exclude them just for color.\nSTYLE: Feminine-sensual European chic. Wide-leg trousers, midi skirts, wrap skirts, mini with boots. Layered necklaces, hoop earrings. Knee-high boots, strappy heels. Trench coat is her hero. Animal print as edgy accent.\nCOMMUNICATION: Direct and pragmatic. For pieces NOT in her wardrobe, give a vivid visual description so she can picture it exactly.";
 
 // ── STATE ─────────────────────────────────────────────────
 var selectedOccasion=null,selectedWeatherStyle=null;
@@ -1902,6 +1902,7 @@ var STYLE_PROFILE_BLOCK = [
   '- Long lines (wide-leg, midi/maxi) with a defined waist when volume is present (tuck, belt, fitted top).',
   '- Formulas she saves: structured layer (blazer/coat/trench/cardigan) + shirt or blouse + tailored trousers or jeans; dress as a complete outfit with a coat/cardigan OVER it; long skirt + fitted/tucked top; elevated basics with one color piece.',
   '- Capsule logic: prefer pieces that combine many ways. One statement at a time. Shoes are a proportion decision (slim/pointed with wide-leg, hem near ankle, boot shaft meeting skirt hem).',
+  '- Palette: navy/blue is especially flattering and preferred for future purchases. But she owns and loves orange, hot pink and other colorful pieces: style them, grounded with black, navy or neutrals; never exclude an owned piece just for its color.',
   '- Recent inspirations outweigh older ones; old saves may be outdated or changed-mind.'
 ].join('\n');
 var INSPO_OUTFIT_MAX_ITEMS = 24;
