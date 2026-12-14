@@ -2428,6 +2428,280 @@ function applyRedoResult(entries,index,candidate){
 }
 // REDO-END
 
+
+// PIECE-REDO-START
+// Piece-level redo + implicit learning (Isabella 2026-12-13: "I feel the
+// need to sometimes redo just one item of the outfit, not the full thing...
+// when I redo it could learn that I didn't like it with that specific
+// outfit, without me having to type a feedback").
+// Implicit signals reuse the existing style_feedback table (piece_name,
+// feedback, reason, occasion, weather) with a reason marker, so no schema
+// migration is needed and older app versions simply see a note. Prompt
+// builders split marked rows out of the hard corrections into a SOFT
+// section: a rejected piece/combination is avoided in that context, but
+// the piece itself is never globally banned. Repeated rejections of the
+// same signal are counted and shown stronger.
+var REDO_SIGNAL_PREFIX='[implicit-redo] ';
+var REDO_SIGNAL_PROMPT_CAP=12;
+function isRedoSignalRow(f){
+  return !!(f&&String(f.reason||'').indexOf(REDO_SIGNAL_PREFIX)===0);
+}
+function buildRedoSignal(o){
+  var opts=o||{};
+  var summary=String(opts.outfitSummary||'').slice(0,300);
+  var what=opts.fullOutfit
+    ?'the whole outfit'
+    :'the '+String(opts.slot||'piece')+' piece "'+String(opts.pieceName||'')+'"';
+  var avoid=opts.fullOutfit
+    ?'avoid repeating this combination'
+    :'avoid repeating this piece in this combination/context';
+  return {
+    piece_name:String(opts.pieceName||(opts.fullOutfit?'Whole outfit redo':'Piece redo')),
+    feedback:'note',
+    reason:REDO_SIGNAL_PREFIX+'She redid '+what+' in '+String(opts.context||'an outfit')
+      +(opts.occasion?' ('+opts.occasion+')':'')+'. Outfit was: '+summary
+      +'. Soft signal: '+avoid+'; the piece itself may still work in other outfits - this is not a ban.',
+    occasion:String(opts.occasion||''),
+    weather:String(opts.weather||'')
+  };
+}
+// Best-effort: learning must never break the redo itself. If the table or
+// a column is absent the insert fails quietly and the swap still happens.
+async function recordRedoSignal(client,row){
+  try{
+    if(!client||typeof client.from!=='function')return false;
+    var res=await client.from('style_feedback').insert(row);
+    if(res&&res.error)return false;
+    return true;
+  }catch(e){return false;}
+}
+function redoSignalsSection(rows,cap){
+  var counts={},order=[];
+  (rows||[]).forEach(function(f){
+    if(!isRedoSignalRow(f))return;
+    var key=String(f.reason);
+    if(!counts[key]){counts[key]=0;order.push(key);}
+    counts[key]++;
+  });
+  if(!order.length)return '';
+  var lines=order.slice(0,cap||REDO_SIGNAL_PROMPT_CAP).map(function(key){
+    var text=key.slice(REDO_SIGNAL_PREFIX.length);
+    return '- '+(counts[key]>1?'(rejected '+counts[key]+'x - stronger signal) ':'')+text;
+  });
+  return '\n\nIMPLICIT REDO SIGNALS (soft guidance, learned from pieces/outfits she asked to redo - she did not type these):\n'
+    +'Avoid repeating a rejected piece in the same combination/context, and avoid repeating a rejected whole combination. '
+    +'This is NOT a ban: the same piece may still be right in a different outfit, occasion or weather. '
+    +'A signal rejected more than once counts more.\n'+lines.join('\n');
+}
+// Feedback section for redo/swap prompts: hard notes stay mandatory,
+// implicit signals ride along as soft guidance (never as hard corrections).
+function feedbackSectionFromRows(rows,hardCap){
+  var hard=(rows||[]).filter(function(f){return f&&f.reason&&!isRedoSignalRow(f);})
+    .slice(0,hardCap||15).map(function(f){return '- '+f.reason;}).join('\n');
+  return (hard?'\n\nHER FEEDBACK (mandatory):\n'+hard:'')+redoSignalsSection(rows);
+}
+// Per-slot piece history: repeated swaps of the same slot must cycle
+// through different pieces, never A->B->A (same lesson as full redo).
+function pieceHistoryFor(entry,slot){
+  if(!entry)return [];
+  if(!entry._pieceHistory||typeof entry._pieceHistory!=='object')entry._pieceHistory={};
+  if(!Array.isArray(entry._pieceHistory[slot])){
+    var pc=entry.outfit&&entry.outfit[slot];
+    entry._pieceHistory[slot]=(pc&&pc.name&&String(pc.name).trim())
+      ?[{name:String(pc.name).trim(),wardrobeId:pc.wardrobeId||null}]:[];
+  }
+  return entry._pieceHistory[slot];
+}
+function seedPieceHistory(entries){
+  (entries||[]).forEach(function(e){
+    if(!e)return;
+    e._pieceHistory={};
+    ['top','bottom','shoes','outerwear','accessories'].forEach(function(slot){pieceHistoryFor(e,slot);});
+  });
+  return entries;
+}
+function recordPieceShown(entry,slot,piece){
+  var hist=pieceHistoryFor(entry,slot);
+  if(piece&&piece.name&&String(piece.name).trim())
+    hist.push({name:String(piece.name).trim(),wardrobeId:piece.wardrobeId||null});
+  if(hist.length>12)entry._pieceHistory[slot]=hist.slice(-12);
+  return entry._pieceHistory[slot];
+}
+function pieceIsDress(name){
+  return /\bdress\b|\bgown\b|\bjumpsuit\b/i.test(String(name||''));
+}
+function buildPieceRedoPrompt(o){
+  var opts=o||{},slot=opts.slot||'top',compact=!!opts.compact;
+  var outfit=opts.outfit||{};
+  var rejected=outfit[slot]||{};
+  var fixed=redoOutfitPieces(outfit).filter(function(pc){return pc.slot!==slot;})
+    .map(redoPieceLabel).join('; ')||'none';
+  var history=(opts.history||[]).slice(-6);
+  var historyLines=history.map(function(h,i){
+    return (i+1)+') '+slot+': '+(h.name||'')+(h.wardrobeId?' [ID:'+h.wardrobeId+']':'');
+  }).join('\n');
+  var dressRule='';
+  if(slot==='top'&&pieceIsDress(rejected.name)){
+    dressRule='DRESS SWAP: the rejected top is a dress (a complete outfit, bottom is empty). '
+      +'Either return another dress as "piece" with "bottom":null, OR return separates: a top as "piece" PLUS a compatible "bottom". '
+      +'Never return a dress together with a bottom, and never a top under/over a dress.\n';
+  }else if(slot==='top'){
+    dressRule='TOP SWAP: the bottom stays fixed, so return a top that works with it - or a dress as "piece" with "bottom":null only if it replaces top+bottom cleanly (the fixed bottom is then dropped). Never a top under/over a dress.\n';
+  }else if(slot==='bottom'){
+    dressRule='BOTTOM SWAP: the top stays fixed. If the fixed top is a dress there is no bottom to swap; otherwise return a bottom that works with the fixed top. Never add a bottom under a dress.\n';
+  }else if(slot==='shoes'){
+    dressRule='SHOES SWAP: respect the weather exactly - in rain/cold the replacement MUST be closed-toe AND closed-heel with grip (no slingbacks, sandals, open heels or ballet flats); in warm/dry weather open shoes are fine.\n';
+  }else if(slot==='outerwear'){
+    dressRule='OUTERWEAR SWAP: the layer goes OVER the outfit. In cold/rain/winter a real coat/jacket is mandatory; in warm weather a light layer or "None needed" only if the weather truly allows.\n';
+  }
+  var archiveRule=opts.archiveOnly
+    ?'ARCHIVE ONLY IS ON: the replacement MUST use a real [ID:xxx] copied exactly from the wardrobe list below (outerwear may be NOT IN ARCHIVE with wardrobeId null only if no archived outerwear suits; her coats are not photographed yet). Never invent an ID.'
+    :'Prefer her archive pieces by exact [ID:xxx]; a not-in-archive piece has wardrobeId null and says NOT IN ARCHIVE.';
+  return 'Swap ONE piece of Isabella\'s outfit: replace only the '+slot.toUpperCase()+' in '
+    +(opts.label||'this outfit')+' ('+(opts.occasion||'')+').\n'
+    +'KEEP THE REST OF THE OUTFIT EXACTLY AS IS - do not change, repeat or re-describe the fixed pieces: '+fixed+'.\n'
+    +'REJECTED '+slot.toUpperCase()+' - she did not like this piece in this outfit, AVOID it: '
+    +slot+': '+(rejected.name||'')+(rejected.wardrobeId?' [ID:'+rejected.wardrobeId+']':'')
+    +'. The replacement MUST be a genuinely different piece (different color AND type where the slot allows), compatible with every fixed piece (one statement at a time, no competing patterns).\n'
+    +(history.length?'ALREADY SHOWN FOR THIS '+slot.toUpperCase()+' SLOT - she has seen and passed on ALL of these, DO NOT REPEAT any (the last is the one she just rejected):\n'
+      +historyLines+'\nCycling back to an earlier piece is a failure. Change color family/formula from the pieces above and scan the WHOLE wardrobe list, not just favorites. '
+      +'If the archive truly has no other suitable '+slot+', pick the closest different option and say plainly in wardrobeGap that the archive options for this slot are exhausted - never silently repeat.\n':'')
+    +dressRule
+    +'WEATHER: '+(opts.weather||'not specified - state your assumption in why, never as a forecast')+'\n'
+    +(opts.notes?'HER NOTES: '+opts.notes+'\n':'')
+    +((opts.capsulePieces||[]).length?'PREFER ALREADY-PACKED CAPSULE PIECES for this slot when one fits (she is travelling with a checked bag, not her whole closet): '
+      +opts.capsulePieces.join(', ')+'. Only pick an unpacked piece if no packed one works with the fixed outfit.\n':'')
+    +((opts.usedTops||[]).length&&slot==='top'?'TOPS ALREADY USED IN OTHER SLOTS - never repeat: '+opts.usedTops.join(', ')+'\n':'')
+    +archiveRule+'\nWARDROBE:\n'+(opts.piecesList||'None catalogued yet')
+    +String(opts.feedbackSection||'').slice(0,compact?600:1500)+'\n\n'+STYLE_PROFILE_BLOCK
+    +trimRedoInspoContext(opts.inspoContext||'',compact?4:12,compact?120:180)
+    +'\n\n'+PARITY_RULES_BLOCK+'\n'+INSPIRATION_MATCH_RULE
+    +(compact
+      ?'\n\nCOMPACT REPLY: Respond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words): {"piece":{"name":"","wardrobeId":"ID or null"},"bottom":null,"why":"max 12 words","wardrobeGap":"missing piece or empty string"}'
+      :'\n\nRespond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words): {"piece":{"name":"","wardrobeId":"ID or null"},"bottom":null,"why":"max 20 words: why this replacement works with the fixed pieces and weather","wardrobeGap":"missing piece or empty string"}'
+      +'\n"bottom" is ONLY for a dress-to-separates swap (top slot): then {"name":"","wardrobeId":"ID or null"}; otherwise null.');
+}
+function parsePieceRedoResponse(rawText){
+  var clean=String(rawText||'').replace(/```json|```/g,'').trim();
+  var first=clean.indexOf('{'),last=clean.lastIndexOf('}');
+  if(first>=0&&last>first)clean=clean.slice(first,last+1);
+  var parsed;
+  try{parsed=JSON.parse(clean);}catch(e){throw new Error('Could not read the AI reply.');}
+  var piece=parsed.piece||parsed.replacement||null;
+  if(!piece||!String(piece.name||'').trim())throw new Error('The AI reply had no replacement piece in it.');
+  var bottom=parsed.bottom&&String(parsed.bottom.name||'').trim()
+    ?{name:String(parsed.bottom.name).trim(),wardrobeId:parsed.bottom.wardrobeId||null}:null;
+  return {piece:{name:String(piece.name).trim(),wardrobeId:piece.wardrobeId||null},
+    bottom:bottom,why:String(parsed.why||''),wardrobeGap:String(parsed.wardrobeGap||'')};
+}
+// Assemble the outfit a swap candidate would produce (rest fixed).
+function swappedOutfit(outfit,slot,candidate){
+  var next={};
+  ['top','bottom','shoes','outerwear','accessories'].forEach(function(k){
+    var pc=(outfit||{})[k]||{};
+    next[k]={name:String(pc.name||'').trim(),wardrobeId:pc.wardrobeId||null};
+  });
+  next[slot]={name:candidate.piece.name,wardrobeId:candidate.piece.wardrobeId||null};
+  if(slot==='top'){
+    if(pieceIsDress(candidate.piece.name))next.bottom={name:'',wardrobeId:null};
+    else if(candidate.bottom)next.bottom={name:candidate.bottom.name,wardrobeId:candidate.bottom.wardrobeId||null};
+  }
+  return next;
+}
+function pieceRedoViolations(candidate,opts){
+  var o=opts||{},slot=o.slot||'top',violations=[];
+  var outfit=o.outfit||{},rejected=outfit[slot]||{};
+  var cand={category:slot,name:candidate.piece.name||'',wardrobeId:candidate.piece.wardrobeId||null};
+  var same=(cand.wardrobeId&&rejected.wardrobeId&&String(cand.wardrobeId)===String(rejected.wardrobeId))
+    ||(cand.name&&rejected.name&&cand.name.toLowerCase().trim()===String(rejected.name).toLowerCase().trim());
+  if(same)violations.push({code:'same-as-rejected',message:'You returned the same '+slot+' she rejected ('+cand.name+'). Choose a genuinely different piece, different color AND type.'});
+  (o.history||[]).slice(-6).forEach(function(h){
+    if(!h||!h.name)return;
+    var isRejected=String(h.name).toLowerCase().trim()===String(rejected.name||'').toLowerCase().trim();
+    if(!isRejected&&stylePiecesNearIdentical(cand,{category:slot,name:h.name,wardrobeId:h.wardrobeId||null}))
+      violations.push({code:'history-repeat',message:'Piece "'+cand.name+'" was already shown for this '+slot+' slot earlier ("'+h.name+'") and she passed on it. Do not cycle back: choose a piece different from EVERY piece already shown for this slot. Only if the archive truly has no other suitable '+slot+', say so plainly in wardrobeGap (archive options exhausted) instead of silently repeating.'});
+  });
+  if(slot==='top'&&!pieceIsDress(cand.name)){
+    var fixedBottom=outfit.bottom&&String(outfit.bottom.name||'').trim();
+    if(!fixedBottom&&!candidate.bottom)
+      violations.push({code:'dress-to-separates-no-bottom',message:'You replaced a dress with a top but gave no bottom. Either return another dress with "bottom":null, or a top PLUS a compatible "bottom".'});
+  }
+  if(slot==='top'&&pieceIsDress(cand.name)&&candidate.bottom)
+    violations.push({code:'dress-with-bottom',message:'You returned a dress together with a bottom. A dress is a complete outfit: return the dress with "bottom":null.'});
+  if(o.validIds){
+    [cand].concat(candidate.bottom?[{category:'bottom',name:candidate.bottom.name,wardrobeId:candidate.bottom.wardrobeId}]:[])
+      .forEach(function(pc){
+        if(pc.wardrobeId&&!o.validIds[String(pc.wardrobeId)])
+          violations.push({code:'invented-id',message:'Wardrobe ID '+pc.wardrobeId+' for '+pc.category+' is not in her archive list. Copy an exact [ID:xxx] from the list or use null with NOT IN ARCHIVE.'});
+      });
+  }
+  if(o.parityEntries){
+    validateParityEntries(o.parityEntries(candidate)).forEach(function(v){violations.push(v);});
+  }
+  return violations;
+}
+function pieceRedoHardViolations(violations,candidate){
+  var exhausted=/exhaust|no (other|alternative|suitable)|run out|nothing else/i
+    .test(String((candidate&&candidate.wardrobeGap)||'')+' '+String((candidate&&candidate.why)||''));
+  return (violations||[]).filter(function(v){
+    if(v.code==='history-repeat')return !exhausted;
+    return ['same-as-rejected','invented-id','dress-to-separates-no-bottom','dress-with-bottom'].indexOf(v.code)>=0;
+  });
+}
+async function fetchPieceRedoCandidate(fetchFn,prompt,opts){
+  var o=opts||{};
+  var compactPrompt=function(){
+    if(o.promptOpts)return buildPieceRedoPrompt(Object.assign({},o.promptOpts,{compact:true}));
+    return prompt+'\n\nCOMPACT REPLY: your previous reply was cut off or unreadable. Respond ONLY in JSON, no thinking, no reasoning preamble, no markdown, short piece names (max 6 words), why max 12 words: {"piece":{"name":"","wardrobeId":"ID or null"},"bottom":null,"why":"max 12 words","wardrobeGap":"missing piece or empty string"}';
+  };
+  var currentPrompt=prompt,compact=false,usedCompactRecovery=false,usedCorrective=false,lastViolations=[];
+  for(var attempt=0;attempt<3;attempt++){
+    var res=await fetchFn('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:compact?REDO_COMPACT_MAX_TOKENS:REDO_MAX_TOKENS,system:USER_PROFILE,messages:[{role:'user',content:currentPrompt}]})});
+    var data=null;try{data=await res.json();}catch(e){throw new Error('The server reply could not be read.');}
+    if(!res.ok)throw new Error((data&&data.error)||('Request failed ('+res.status+').'));
+    if(!data||!data.content)throw new Error('No replacement came back from the AI.');
+    var raw=data.content.map(function(i){return i.text||'';}).join('');
+    var truncated=data.stop_reason==='max_tokens';
+    var candidate=null,parseError=null;
+    if(!truncated){try{candidate=parsePieceRedoResponse(raw);}catch(e){parseError=e;}}
+    if(truncated||parseError){
+      if(!usedCompactRecovery){
+        usedCompactRecovery=true;compact=true;currentPrompt=compactPrompt();continue;
+      }
+      throw truncated?new Error('The AI reply was cut off.'):parseError;
+    }
+    lastViolations=pieceRedoViolations(candidate,o);
+    if(!lastViolations.length)return {candidate:candidate,violations:[]};
+    if(!usedCorrective){
+      usedCorrective=true;
+      currentPrompt=(compact?compactPrompt():prompt)+'\n\nYour previous replacement broke these rules:\n'
+        +lastViolations.map(function(v){return '- '+v.message;}).join('\n')
+        +'\nFix every one and respond ONLY in the same JSON format, including why and wardrobeGap.';
+      continue;
+    }
+    return {candidate:candidate,violations:lastViolations};
+  }
+  throw new Error('Piece swap did not produce a usable replacement.');
+}
+// Apply a swap to a Travel/Plan entry: only the tapped slot changes
+// (plus bottom on a dress<->separates top swap); history remembers it.
+function applyPieceSwap(entries,index,slot,candidate){
+  if(!entries||!entries[index])throw new Error('That outfit slot no longer exists.');
+  var before=entries[index];
+  pieceHistoryFor(before,slot);
+  var nextOutfit=swappedOutfit(before.outfit,slot,candidate);
+  var next=Object.assign({},before,{outfit:nextOutfit,
+    why:candidate.why||before.why||'',
+    wardrobeGap:candidate.wardrobeGap!==undefined?candidate.wardrobeGap:(before.wardrobeGap||''),
+    _pieceHistory:before._pieceHistory});
+  recordPieceShown(next,slot,candidate.piece);
+  if(slot==='top'&&candidate.bottom)recordPieceShown(next,'bottom',candidate.bottom);
+  entries[index]=next;
+  return next;
+}
+// PIECE-REDO-END
+
+
 async function _doCompose(extra,anchorPiece){
   // Fetch metadata only — no images — same pattern as gallery to avoid timeout
   var metaResp=await sb.from('outfits').select('id,occasion,weather,description,photo_type,image_url').order('created_at',{ascending:false}).limit(300);
@@ -2443,12 +2717,12 @@ async function _doCompose(extra,anchorPiece){
   var textInspo=regularInspo.filter(function(i){return i.type==='text'||!i.type;});
   var tipsList=textInspo.map(function(i){var lines=(i.text_content||'').split('\n').filter(function(l){return !l.startsWith('http');});return '- '+(i.ai_summary||(lines.join(' ').trim()));}).filter(Boolean).slice(0,40).join('\n');
   var inspoContext=(tipsList?'\n\nSTYLE RULES & TIPS (MANDATORY):\n'+tipsList:'')+influencerContext;
-  var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
+  var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);window._lastStyleInspoContext=inspoOutfitContext;
   var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather,created_at').order('created_at',{ascending:false}).limit(120);
   var fbData=fbResp.data||[];
   var liked=fbData.filter(function(f){return f.feedback==='like';});
-  var noted=fbData.filter(function(f){return f.feedback==='dislike'||f.feedback==='note';});
-  var fbContext=fbData.length>0?'\n\nPAST FEEDBACK FROM ISABELLA (STANDING INSTRUCTIONS, most recent first. Never repeat a combination she criticised. Lean into what she liked):\nLIKED: '+liked.slice(0,15).map(function(f){return f.piece_name+(f.occasion?' for '+f.occasion:'');}).join(', ')+'\nCORRECTIONS & NOTES:\n'+noted.slice(0,30).map(function(f,ni){return (ni+1)+') '+String(f.reason||f.piece_name).slice(0,400)+(f.weather?' ['+f.weather+']':'');}).join('\n'):'';
+  var noted=fbData.filter(function(f){return (f.feedback==='dislike'||f.feedback==='note')&&!isRedoSignalRow(f);});
+  var fbContext=fbData.length>0?'\n\nPAST FEEDBACK FROM ISABELLA (STANDING INSTRUCTIONS, most recent first. Never repeat a combination she criticised. Lean into what she liked):\nLIKED: '+liked.slice(0,15).map(function(f){return f.piece_name+(f.occasion?' for '+f.occasion:'');}).join(', ')+'\nCORRECTIONS & NOTES:\n'+noted.slice(0,30).map(function(f,ni){return (ni+1)+') '+String(f.reason||f.piece_name).slice(0,400)+(f.weather?' ['+f.weather+']':'');}).join('\n')+redoSignalsSection(fbData):redoSignalsSection(fbData);
   var piecesList=pieces.map(function(o){return '[WARDROBE_ID:'+o.id+'] PIECE | '+o.occasion+'/'+(o.weather||'?')+' | '+(o.description||'item');}).join('\n');
   var looksList=looks.map(function(o){var parsed=null;try{parsed=JSON.parse(o.description);}catch(e){}if(parsed&&parsed.pieces){var vp=parsed.pieces.filter(function(p){return p.description&&p.description.length>3&&p.description!=='only if visible';});return '[WARDROBE_ID:'+o.id+'] FULL LOOK | '+o.occasion+'/'+(o.weather||'?')+'\n'+vp.map(function(p){return '  -> '+p.category+' [WARDROBE_ID:'+o.id+']: '+p.description;}).join('\n');}return '[WARDROBE_ID:'+o.id+'] FULL LOOK | '+o.occasion+'/'+(o.weather||'?')+' | '+(o.description||'outfit');}).join('\n');
   var anchorContext=anchorPiece?'\n\nSTART FROM THIS PIECE: "'+(anchorPiece.description?anchorPiece.description.split(' | ')[0]:'piece')+'" (WARDROBE_ID:'+anchorPiece.id+') - this exact piece MUST appear in BOTH Look 1 AND Look 2. Build two different outfits around the SAME anchor piece — vary everything else (the other pieces, the styling, the vibe) but this piece itself must be present in both options, no exceptions.':'';
@@ -2584,35 +2858,285 @@ function renderOption(idx){
     var imgSrc=matched?(matched.image_data||matched.image_url):null;
     var isFullLookRef=matched&&matched.photo_type!=='Individual Piece';
     var safeId=idx+'-'+pi;var safeName=p.name.replace(/'/g,"\\'").replace(/"/g,'&quot;');
+    var origIdx=opt.pieces.indexOf(p);
     var photoHtml=imgSrc?(isFullLookRef?'<div class="piece-photo" style="position:relative;overflow:hidden;cursor:zoom-in" onclick="openLightbox(\''+imgSrc.replace(/'/g,'&#39;')+'\',\''+safeName+'\')"><img src="'+imgSrc+'" style="width:90px;height:112px;object-fit:cover;object-position:top;display:block;"><div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.72);padding:3px 4px;font-size:8px;letter-spacing:0.08em;color:#fff;text-transform:uppercase;font-weight:700;text-align:center;">'+p.category+' from look</div></div>':'<div class="piece-photo" style="cursor:zoom-in" onclick="openLightbox(\''+imgSrc.replace(/'/g,'&#39;')+'\',\''+safeName+'\')"><img src="'+imgSrc+'" style="width:90px;height:112px;object-fit:cover;object-position:top;display:block;"></div>'):'<div class="piece-photo-placeholder"><div class="piece-photo-placeholder-text">Not in archive</div></div>';
-    return '<div class="piece-card" id="card-'+safeId+'">'+photoHtml+'<div class="piece-content"><div class="piece-category">'+p.category+(matched?'<span style="font-size:9px;letter-spacing:0.12em;color:#4a7a5a;margin-left:6px;font-weight:700">&#10003; yours</span>':'')+'</div><div class="piece-name">'+p.name+'</div>'+(p.note?'<div class="piece-note">'+p.note+'</div>':'')+'<div class="piece-feedback"><button class="fb-btn" id="fb-'+safeId+'" onclick="showPieceFeedback(\''+safeId+'\',\''+safeName+'\')" style="font-size:11px;letter-spacing:0.2em;padding:6px 12px;">Feedback</button></div><div id="reason-box-'+safeId+'" style="display:none;margin-top:10px"><input type="text" id="reason-input-'+safeId+'" placeholder="Note on this piece in context of the look..." style="width:100%;border:none;border-bottom:1px solid #000;padding:8px 0;font-size:15px;font-family:inherit;color:#000;background:transparent;"><div style="display:flex;gap:8px;margin-top:8px"><button onclick="savePieceFeedback(\''+safeId+'\',\''+safeName+'\')" style="flex:1;padding:10px;background:#000;color:#fff;border:none;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;font-family:inherit;cursor:pointer;">Save</button><button onclick="hidePieceFeedback(\''+safeId+'\')" style="padding:10px 16px;background:transparent;border:1px solid #e0e0e0;font-size:12px;font-family:inherit;cursor:pointer;">Cancel</button></div></div></div></div>';
+    return '<div class="piece-card" id="card-'+safeId+'">'+photoHtml+'<div class="piece-content"><div class="piece-category">'+p.category+(matched?'<span style="font-size:9px;letter-spacing:0.12em;color:#4a7a5a;margin-left:6px;font-weight:700">&#10003; yours</span>':'')+'</div><div class="piece-name">'+p.name+'</div>'+(p.note?'<div class="piece-note">'+p.note+'</div>':'')+'<div class="piece-feedback"><button class="fb-btn" id="style-swap-btn-'+idx+'-'+origIdx+'" onclick="swapStylePiece('+idx+','+origIdx+')" style="font-size:11px;letter-spacing:0.2em;padding:6px 12px;">&#8635; Swap</button></div></div></div></div>';
   }).join('')||'';
   var gapHtml=opt.wardrobeGap?'<div style="border:1px dashed #999;padding:12px 14px;margin:12px 0;color:#555;font-size:14px;line-height:1.5"><strong>Wardrobe gap (not in your archive):</strong> '+opt.wardrobeGap+'</div>':'';
-  el.innerHTML=heroHtml+piecesHtml+gapHtml+'<div class="stylist-box"><div style="font-size:16px;color:#444;font-style:italic">'+(opt.stylistNote||'')+'</div>'+(opt.why?'<div style="font-size:13px;color:#4a7a5a;line-height:1.5;margin-top:8px"><strong>Why:</strong> '+opt.why+'</div>':'')+'<div class="notes-grid"><div><div class="notes-key">Lip</div><div class="notes-val">'+(opt.lip||'')+'</div></div><div><div class="notes-key">Edge</div><div class="notes-val">'+(opt.edge||'')+'</div></div></div></div>';
+  el.innerHTML=heroHtml+piecesHtml+gapHtml+'<div id="style-swap-status-'+idx+'" style="display:none;margin:8px 0;padding:10px 14px;font-size:14px;font-style:italic"></div><div class="stylist-box"><div style="font-size:16px;color:#444;font-style:italic">'+(opt.stylistNote||'')+'</div>'+(opt.why?'<div style="font-size:13px;color:#4a7a5a;line-height:1.5;margin-top:8px"><strong>Why:</strong> '+opt.why+'</div>':'')+'<div class="notes-grid"><div><div class="notes-key">Lip</div><div class="notes-val">'+(opt.lip||'')+'</div></div><div><div class="notes-key">Edge</div><div class="notes-val">'+(opt.edge||'')+'</div></div></div></div>';
 }
 
-function showPieceFeedback(safeId,pieceName){
-  var box=document.getElementById('reason-box-'+safeId);
-  if(!box)return;
-  box.style.display=box.style.display==='none'?'block':'none';
-  if(box.style.display==='block'){setTimeout(function(){var inp=document.getElementById('reason-input-'+safeId);if(inp)inp.focus();},100);}
+
+// ---- Piece swap handlers (Style Me / Travel / Plan) ----
+// Each replaces ONE piece, keeps the rest fixed, records an implicit
+// redo signal (soft learning, no typing), and surfaces errors on the card.
+function swapPiecesList(pieces){
+  return (pieces||[]).map(function(o){
+    var parts=(o.description||'').split(' | ');
+    return '[ID:'+o.id+'] '+(parts[1]?'['+parts[1].toUpperCase()+'] ':'')+parts[0];
+  }).join('\n');
 }
-function hidePieceFeedback(safeId){var box=document.getElementById('reason-box-'+safeId);if(box)box.style.display='none';}
-async function savePieceFeedback(safeId,pieceName){
-  var reason=document.getElementById('reason-input-'+safeId).value.trim();
-  if(!reason)return;
-  // Build full outfit context
-  var opt=currentOptions[currentOptionIdx];
-  var outfitContext='';
-  if(opt&&opt.pieces){
-    var parts=opt.pieces.filter(function(p){return p.name&&p.name.trim();}).map(function(p){return p.category+': '+p.name;});
-    outfitContext='Full look ('+selectedOccasion+', '+selectedWeatherStyle+'): '+parts.join(' | ')+'. Note on '+pieceName+': '+reason;
-  } else {
-    outfitContext=reason;
+async function swapFeedbackSection(){
+  try{
+    var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(60);
+    return feedbackSectionFromRows(fbResp.data||[]);
+  }catch(e){console.warn('Swap feedback fetch failed, continuing without it',e);return '';}
+}
+function swapStatusEl(id,text,isError){
+  var el=document.getElementById(id);if(!el)return;
+  el.style.display='block';el.textContent=text;
+  el.style.background=isError?'#fdf0f0':'#f5f5f5';
+  el.style.borderLeft=isError?'3px solid #c0392b':'3px solid #000';
+  el.style.color=isError?'#c0392b':'#444';
+}
+async function runPieceSwap(cfg){
+  var outcome=await fetchPieceRedoCandidate(fetch,buildPieceRedoPrompt(cfg.promptOpts),{
+    promptOpts:cfg.promptOpts,slot:cfg.slot,outfit:cfg.entry.outfit,
+    history:cfg.promptOpts.history,validIds:cfg.validIds,parityEntries:cfg.parityEntries
+  });
+  var candidate=outcome.candidate;
+  if(outcome.violations.length){
+    var hard=pieceRedoHardViolations(outcome.violations,candidate);
+    if(hard.length)throw new Error('The AI kept returning a piece that breaks the rules ('+hard[0].message+')');
+    if(cfg.repair){
+      var repaired=cfg.repair(candidate);
+      if(repaired)candidate=repaired;
+    }
   }
-  var btn=document.getElementById('fb-'+safeId);if(btn){btn.textContent='Saved';btn.style.color='#4a7a5a';}
-  document.getElementById('reason-box-'+safeId).style.display='none';
-  await sb.from('style_feedback').insert({piece_name:pieceName,feedback:'note',reason:outfitContext,occasion:selectedOccasion,weather:selectedWeatherStyle});
+  return candidate;
+}
+async function swapTravelPiece(dayIdx,slot){
+  window._redoInFlight=window._redoInFlight||{};
+  var flightKey='travel-piece-'+dayIdx+'-'+slot;
+  if(window._redoInFlight[flightKey])return;
+  var btn=document.getElementById('travel-swap-btn-'+dayIdx+'-'+slot);
+  var statusId='travel-redo-status-'+dayIdx;
+  var result=window._lastTravelResult;
+  var ctx=window._travelFeedbackContext||{};
+  var day=result&&result.outfits?result.outfits[dayIdx]:null;
+  if(!day||!day.outfit||!day.outfit[slot]){swapStatusEl(statusId,'Swap failed: that piece is no longer available. Plan the trip again.',true);return;}
+  window._redoInFlight[flightKey]=true;
+  if(btn){btn.textContent='Swapping...';btn.disabled=true;}
+  swapStatusEl(statusId,'Finding a different '+slot+' for this outfit...',false);
+  try{
+    var others=result.outfits.filter(function(d,i){return i!==dayIdx;});
+    var usedTops=others.map(function(d){return d.outfit&&d.outfit.top?d.outfit.top.name:'';}).filter(Boolean);
+    var capsulePieces=[];
+    result.outfits.forEach(function(d){var pc=d.outfit&&d.outfit[slot];if(pc&&pc.name)capsulePieces.push(slot+': '+pc.name);});
+    var pieces=window._lastTravelPieces||[];
+    var validIds={};pieces.forEach(function(o){validIds[String(o.id)]=true;});
+    var weatherText=ctx.weather?(ctx.weather.weatherProfile+(ctx.weather.assumed?' (assumed typical climate, not a forecast)':'')+(ctx.weather.maxTemp!=null?' ('+ctx.weather.minTemp+'\u00B0\u2013'+ctx.weather.maxTemp+'\u00B0C)':'')+(ctx.weather.assumption?' '+ctx.weather.assumption:'')):'';
+    var promptOpts={
+      slot:slot,label:day.day,occasion:day.occasion,weather:weatherText,notes:ctx.extra||'',
+      outfit:day.outfit,history:pieceHistoryFor(day,slot),usedTops:usedTops,
+      capsulePieces:capsulePieces,piecesList:swapPiecesList(pieces),
+      feedbackSection:await swapFeedbackSection(),
+      archiveOnly:ctx.archiveOnly!==undefined?ctx.archiveOnly:travelArchiveOnly,
+      inspoContext:ctx.inspoContext||''
+    };
+    var entriesFor=function(candidate){
+      return result.outfits.map(function(d,i){
+        var isTarget=i===dayIdx;
+        return {label:d.day||('Day '+(i+1)),
+          outfit:isTarget?swappedOutfit(d.outfit,slot,candidate):(d.outfit||{}),
+          weather:ctx.weather?ctx.weather.weatherProfile:'',notes:ctx.extra||'',
+          why:isTarget?candidate.why:(d.why||''),stylistNote:d.stylistNote||'',
+          wardrobeGap:isTarget?candidate.wardrobeGap:(d.wardrobeGap||'')};
+      });
+    };
+    var candidate=await runPieceSwap({slot:slot,entry:day,promptOpts:promptOpts,
+      validIds:pieces.length?validIds:null,parityEntries:entriesFor,
+      repair:function(cand){
+        var repaired=repairParityEntries(entriesFor(cand))[dayIdx];
+        var pc=repaired.outfit[slot];
+        if(!pc||!pc.name)return null;
+        return {piece:{name:pc.name,wardrobeId:pc.wardrobeId||null},
+          bottom:slot==='top'&&repaired.outfit.bottom&&repaired.outfit.bottom.name?repaired.outfit.bottom:null,
+          why:cand.why,wardrobeGap:repaired.wardrobeGap};
+      }});
+    recordRedoSignal(sb,buildRedoSignal({slot:slot,pieceName:day.outfit[slot].name,
+      context:day.day,occasion:day.occasion,weather:ctx.weather?ctx.weather.weatherProfile:'',
+      outfitSummary:redoOutfitPieces(day.outfit).map(redoPieceLabel).join('; ')}));
+    applyPieceSwap(result.outfits,dayIdx,slot,candidate);
+    window._lastTravelResult=result;
+    renderTravelResult(result,ctx.destination||'',null,null,ctx.tripDays,ctx.weather);
+  }catch(e){
+    console.warn('Travel piece swap failed',e);
+    if(btn){btn.innerHTML='&#8635; Swap';btn.disabled=false;}
+    swapStatusEl(statusId,'Swap failed: '+((e&&e.message)||'something went wrong')+' Tap Swap to try again.',true);
+  }finally{
+    delete window._redoInFlight[flightKey];
+  }
+}
+async function swapPlanPiece(evIdx,slot){
+  window._redoInFlight=window._redoInFlight||{};
+  var flightKey='plan-piece-'+evIdx+'-'+slot;
+  if(window._redoInFlight[flightKey])return;
+  var btn=document.getElementById('plan-swap-btn-'+evIdx+'-'+slot);
+  var statusId='plan-redo-status-'+evIdx;
+  var result=window._lastPlanResult;
+  var ev=result&&result.events?result.events[evIdx]:null;
+  var planEv=ev&&window._lastPlanEvents?window._lastPlanEvents[ev.eventIndex!==undefined?ev.eventIndex:evIdx]:null;
+  if(!ev||!planEv||!ev.outfit||!ev.outfit[slot]){swapStatusEl(statusId,'Swap failed: that piece is no longer available. Plan again.',true);return;}
+  window._redoInFlight[flightKey]=true;
+  if(btn){btn.textContent='Swapping...';btn.disabled=true;}
+  swapStatusEl(statusId,'Finding a different '+slot+' for this outfit...',false);
+  try{
+    var others=result.events.filter(function(e,i){return i!==evIdx;});
+    var usedTops=others.map(function(e){return e.outfit&&e.outfit.top?e.outfit.top.name:'';}).filter(Boolean);
+    var pieces=(window._lastOutfits||[]).filter(function(o){return o.photo_type==='Individual Piece';});
+    var validIds={};pieces.forEach(function(o){validIds[String(o.id)]=true;});
+    var promptOpts={
+      slot:slot,label:ev.dayLabel,occasion:ev.occasion||planEv.occasion,
+      weather:planEv.weather||'Mild',notes:planEv.note||'',
+      outfit:ev.outfit,history:pieceHistoryFor(ev,slot),usedTops:usedTops,
+      capsulePieces:[],piecesList:swapPiecesList(pieces),
+      feedbackSection:await swapFeedbackSection(),
+      archiveOnly:window._lastPlanArchiveOnly!==undefined?window._lastPlanArchiveOnly:planArchiveOnly,
+      inspoContext:window._lastPlanInspoContext||''
+    };
+    var entriesFor=function(candidate){
+      return result.events.map(function(e,i){
+        var pe=window._lastPlanEvents[e.eventIndex!==undefined?e.eventIndex:i]||{};
+        var isTarget=i===evIdx;
+        return {label:e.dayLabel||('Event '+(i+1)),
+          outfit:isTarget?swappedOutfit(e.outfit,slot,candidate):(e.outfit||{}),
+          weather:pe.weather||'',notes:pe.note||'',
+          why:isTarget?candidate.why:(e.why||''),stylistNote:e.stylistNote||'',
+          wardrobeGap:isTarget?candidate.wardrobeGap:(e.wardrobeGap||'')};
+      });
+    };
+    var candidate=await runPieceSwap({slot:slot,entry:ev,promptOpts:promptOpts,
+      validIds:pieces.length?validIds:null,parityEntries:entriesFor,
+      repair:function(cand){
+        var repaired=repairParityEntries(entriesFor(cand))[evIdx];
+        var pc=repaired.outfit[slot];
+        if(!pc||!pc.name)return null;
+        return {piece:{name:pc.name,wardrobeId:pc.wardrobeId||null},
+          bottom:slot==='top'&&repaired.outfit.bottom&&repaired.outfit.bottom.name?repaired.outfit.bottom:null,
+          why:cand.why,wardrobeGap:repaired.wardrobeGap};
+      }});
+    recordRedoSignal(sb,buildRedoSignal({slot:slot,pieceName:ev.outfit[slot].name,
+      context:ev.dayLabel,occasion:ev.occasion||planEv.occasion,weather:planEv.weather||'',
+      outfitSummary:redoOutfitPieces(ev.outfit).map(redoPieceLabel).join('; ')}));
+    applyPieceSwap(result.events,evIdx,slot,candidate);
+    window._lastPlanResult=result;
+    var neededIds=[];['top','bottom','shoes','outerwear','accessories'].forEach(function(k){var pc=candidate.piece&&k===slot?candidate.piece:(k==='bottom'?candidate.bottom:null);if(pc&&pc.wardrobeId)neededIds.push(pc.wardrobeId);});
+    if(neededIds.length){
+      try{
+        var ir=await imgRows(neededIds);
+        if(ir.data){ir.data.forEach(function(row){var item=(window._lastOutfits||[]).find(function(x){return x.id===row.id;});if(item)item.image_data=row.image_data||null;});}
+      }catch(ie){console.warn('Swap image load failed',ie);}
+    }
+    renderPlanResult(result);
+  }catch(e){
+    console.warn('Plan piece swap failed',e);
+    if(btn){btn.innerHTML='&#8635; Swap';btn.disabled=false;}
+    swapStatusEl(statusId,'Swap failed: '+((e&&e.message)||'something went wrong')+' Tap Swap to try again.',true);
+  }finally{
+    delete window._redoInFlight[flightKey];
+  }
+}
+function styleSlotForCategory(category){
+  var c=String(category||'').toLowerCase();
+  if(c.indexOf('dress')>=0||c.indexOf('top')>=0)return 'top';
+  if(c.indexOf('bottom')>=0)return 'bottom';
+  if(c.indexOf('shoe')>=0)return 'shoes';
+  if(c.indexOf('outer')>=0||c.indexOf('coat')>=0||c.indexOf('layer')>=0)return 'outerwear';
+  return 'accessories';
+}
+function styleOptionOutfit(opt){
+  var outfit={top:{name:'',wardrobeId:null},bottom:{name:'',wardrobeId:null},shoes:{name:'',wardrobeId:null},outerwear:{name:'',wardrobeId:null},accessories:{name:'',wardrobeId:null}};
+  (opt.pieces||[]).forEach(function(p){
+    var slot=styleSlotForCategory(p.category);
+    if(p.name&&!outfit[slot].name)outfit[slot]={name:p.name,wardrobeId:p.wardrobeId||null};
+  });
+  return outfit;
+}
+async function swapStylePiece(optIdx,pieceIdx){
+  window._redoInFlight=window._redoInFlight||{};
+  var flightKey='style-piece-'+optIdx+'-'+pieceIdx;
+  if(window._redoInFlight[flightKey])return;
+  var opt=currentOptions[optIdx];
+  var piece=opt&&opt.pieces?opt.pieces[pieceIdx]:null;
+  var statusId='style-swap-status-'+optIdx;
+  if(!opt||!piece){swapStatusEl(statusId,'Swap failed: that piece is no longer available. Style again.',true);return;}
+  var slot=styleSlotForCategory(piece.category);
+  var btn=document.getElementById('style-swap-btn-'+optIdx+'-'+pieceIdx);
+  window._redoInFlight[flightKey]=true;
+  if(btn){btn.textContent='Swapping...';btn.disabled=true;}
+  swapStatusEl(statusId,'Finding a different '+slot+' for this look...',false);
+  try{
+    var outfit=styleOptionOutfit(opt);
+    if(!opt._pieceHistory)opt._pieceHistory={};
+    var entry={outfit:outfit,_pieceHistory:opt._pieceHistory};
+    var pieces=(window._lastOutfits||[]).filter(function(o){return o.photo_type==='Individual Piece';});
+    var validIds={};pieces.forEach(function(o){validIds[String(o.id)]=true;});
+    var other=currentOptions[optIdx===0?1:0];
+    var usedTops=other&&other.pieces?other.pieces.filter(function(p){return styleSlotForCategory(p.category)==='top';}).map(function(p){return p.name;}):[];
+    var promptOpts={
+      slot:slot,label:'Look '+(optIdx+1),occasion:selectedOccasion||'',
+      weather:selectedWeatherStyle||'',notes:'',
+      outfit:outfit,history:pieceHistoryFor(entry,slot),usedTops:usedTops,
+      capsulePieces:[],piecesList:swapPiecesList(pieces),
+      feedbackSection:await swapFeedbackSection(),
+      archiveOnly:archiveOnlyState,inspoContext:window._lastStyleInspoContext||''
+    };
+    var candidate=await runPieceSwap({slot:slot,entry:entry,promptOpts:promptOpts,
+      validIds:pieces.length?validIds:null,
+      parityEntries:function(cand){
+        return [{label:'Look '+(optIdx+1),outfit:swappedOutfit(outfit,slot,cand),
+          weather:selectedWeatherStyle||'',notes:'',why:cand.why,stylistNote:'',
+          wardrobeGap:cand.wardrobeGap}];
+      },
+      repair:function(cand){
+        var repaired=repairParityEntries([{label:'Look '+(optIdx+1),
+          outfit:swappedOutfit(outfit,slot,cand),weather:selectedWeatherStyle||'',
+          notes:'',why:cand.why,stylistNote:'',wardrobeGap:cand.wardrobeGap}])[0];
+        var pc=repaired.outfit[slot];
+        if(!pc||!pc.name)return null;
+        return {piece:{name:pc.name,wardrobeId:pc.wardrobeId||null},
+          bottom:slot==='top'&&repaired.outfit.bottom&&repaired.outfit.bottom.name?repaired.outfit.bottom:null,
+          why:cand.why,wardrobeGap:repaired.wardrobeGap};
+      }});
+    recordRedoSignal(sb,buildRedoSignal({slot:slot,pieceName:piece.name,
+      context:'Look '+(optIdx+1),occasion:selectedOccasion||'',weather:selectedWeatherStyle||'',
+      outfitSummary:redoOutfitPieces(outfit).map(redoPieceLabel).join('; ')}));
+    // Apply to the pieces array: replace tapped piece; dress<->separates
+    // adjusts the bottom row; every other piece stays exactly as shown.
+    var catLabel={top:'Top',bottom:'Bottom',shoes:'Shoes',outerwear:'Outerwear',accessories:'Accessories'}[slot];
+    opt.pieces[pieceIdx]=Object.assign({},piece,{category:catLabel,
+      name:candidate.piece.name,wardrobeId:candidate.piece.wardrobeId||null,note:''});
+    var bottomIdx=opt.pieces.findIndex(function(p){return styleSlotForCategory(p.category)==='bottom';});
+    if(slot==='top'&&pieceIsDress(candidate.piece.name)){
+      if(bottomIdx>=0)opt.pieces.splice(bottomIdx,1);
+    }else if(slot==='top'&&candidate.bottom){
+      var newBottom={category:'Bottom',name:candidate.bottom.name,
+        wardrobeId:candidate.bottom.wardrobeId||null,note:''};
+      if(bottomIdx>=0)opt.pieces[bottomIdx]=newBottom;
+      else opt.pieces.splice(pieceIdx+1,0,newBottom);
+    }
+    if(candidate.why)opt.why=candidate.why;
+    if(candidate.wardrobeGap!==undefined)opt.wardrobeGap=candidate.wardrobeGap;
+    recordPieceShown(entry,slot,candidate.piece);
+    if(slot==='top'&&candidate.bottom)recordPieceShown(entry,'bottom',candidate.bottom);
+    opt._pieceHistory=entry._pieceHistory;
+    var neededId=candidate.piece.wardrobeId||(candidate.bottom&&candidate.bottom.wardrobeId);
+    if(neededId){
+      try{
+        var ir=await imgRows([candidate.piece.wardrobeId,candidate.bottom&&candidate.bottom.wardrobeId].filter(Boolean));
+        if(ir.data){ir.data.forEach(function(row){var item=(window._lastOutfits||[]).find(function(x){return x.id===row.id;});if(item)item.image_data=row.image_data||null;});}
+      }catch(ie){console.warn('Swap image load failed',ie);}
+    }
+    renderOption(optIdx);
+    showOption(optIdx);
+  }catch(e){
+    console.warn('Style piece swap failed',e);
+    if(btn){btn.innerHTML='&#8635; Swap';btn.disabled=false;}
+    swapStatusEl(statusId,'Swap failed: '+((e&&e.message)||'something went wrong')+' Tap Swap to try again.',true);
+  }finally{
+    delete window._redoInFlight[flightKey];
+  }
 }
 
 async function saveStyleFeedbackNote(){
@@ -3674,8 +4198,8 @@ async function planTravel(){
   var tipsStr=textTips.map(function(i){return '- '+(i.ai_summary||(i.text_content||'').split('\n')[0]);}).filter(Boolean).slice(0,15).join('\n');
   var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
   var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather').order('created_at',{ascending:false}).limit(60);
-  var fbNotes=(fbResp.data||[]).filter(function(f){return f.feedback==='note'||f.feedback==='dislike';});
-  var fbContext=fbNotes.length>0?'\n\nHER FEEDBACK & PREFERENCES (MANDATORY - read carefully):\n'+fbNotes.slice(0,20).map(function(f){return '- '+(f.reason||f.piece_name)+(f.weather?' [weather: '+f.weather+']':'');}).join('\n'):'';
+  var fbNotes=(fbResp.data||[]).filter(function(f){return (f.feedback==='note'||f.feedback==='dislike')&&!isRedoSignalRow(f);});
+  var fbContext=(fbNotes.length>0?'\n\nHER FEEDBACK & PREFERENCES (MANDATORY - read carefully):\n'+fbNotes.slice(0,20).map(function(f){return '- '+(f.reason||f.piece_name)+(f.weather?' [weather: '+f.weather+']':'');}).join('\n'):'')+redoSignalsSection(fbResp.data||[]);
   // Pre-filter pieces by weather relevance — send everything that's relevant, skip clearly wrong-season items
   var weatherProfile=weather?weather.weatherProfile.toLowerCase():'';
   var isWarm=weatherProfile.indexOf('warm')>=0||weatherProfile.indexOf('hot')>=0;
@@ -3792,7 +4316,7 @@ async function planTravel(){
       }
     }catch(ve){console.warn('Travel parity validation skipped',ve);}
     window._travelFeedbackContext={destination:destination,weather:weather,tripDays:tripDays,travelType:travelType,travelLuggage:travelLuggage,extra:extra,archiveOnly:travelArchiveOnly,inspoContext:inspoOutfitContext};
-    seedRedoHistory(result.outfits);
+    seedRedoHistory(result.outfits);seedPieceHistory(result.outfits);
     window._lastTravelResult=result;
     window._lastTravelPieces=relevantPieces;
     renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather);
@@ -3844,13 +4368,8 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
         else if(imgSrc)html+='<img src="'+safeImgSrc+'" class="travel-piece-thumb" style="cursor:zoom-in" onclick="openLightbox(\''+safeImgSrc+'\',\''+safePieceName+'\')">';
         else html+='<div class="travel-piece-thumb-empty"><span style="font-size:10px;color:#aaa;text-transform:uppercase;font-weight:700;letter-spacing:0.05em">'+slot.label.slice(0,3).toUpperCase()+'</span></div>';
         html+='<div style="flex:1"><div class="travel-slot-label">'+slot.label+(matched?'<span style="color:#4a7a5a;margin-left:4px">&#10003;</span>':'')+'</div><div class="travel-slot-name">'+piece.name+'</div></div>';
-        html+='<button onclick="showTravelDislike(\''+pieceKey+'\',\''+safePieceName+'\')" style="padding:6px 12px;border:1px solid #e0e0e0;background:#fff;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;flex-shrink:0;color:#000">Feedback</button>';
+        html+='<button id="travel-swap-btn-'+dayIdx+'-'+slot.key+'" onclick="swapTravelPiece('+dayIdx+',\''+slot.key+'\')" style="padding:6px 12px;border:1px solid #e0e0e0;background:#fff;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;flex-shrink:0;color:#000">&#8635; Swap</button>';
         html+='</div>';
-        html+='<div id="dislike-'+pieceKey+'" style="display:none;margin:4px 0 8px 78px">';
-        html+='<div style="display:flex;gap:6px;align-items:center">';
-        html+='<input type="text" placeholder="Your note on this piece in this outfit..." style="flex:1;border:none;border-bottom:1px solid #000;padding:8px 0;font-size:15px;font-family:\'Cormorant Garamond\',Georgia,serif;color:#000;background:transparent;outline:none" id="reason-'+pieceKey+'">';
-        html+='<button onclick="saveTravelDislike(\''+pieceKey+'\',\''+safePieceName+'\')" style="padding:8px 14px;background:#000;border:none;color:#fff;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">Save</button>';
-        html+='</div></div>';
       });
       dayIdx++;
       if(day.why)html+='<div class="travel-stylist-note">Why: '+day.why+'</div>';
@@ -3895,45 +4414,6 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
         })(usedIds.slice(li,li+20));
       }
     },100);
-  }
-}
-function showTravelDislike(pieceKey,pieceName){
-  var box=document.getElementById('dislike-'+pieceKey);
-  if(!box)return;
-  box.style.display=box.style.display==='none'?'block':'none';
-  if(box.style.display==='block'){var inp=document.getElementById('reason-'+pieceKey);if(inp)inp.focus();}
-}
-async function saveTravelDislike(pieceKey,pieceName){
-  var inp=document.getElementById('reason-'+pieceKey);
-  var reason=inp?inp.value.trim():'';
-  if(!reason)return;
-  var ctx=window._travelFeedbackContext||{};
-  var outfitCtx=window._travelOutfitContext&&window._travelOutfitContext[pieceKey];
-  var fullReason=outfitCtx?'Full outfit: '+outfitCtx.outfit+'. Note on '+outfitCtx.slot+' ('+pieceName+'): '+reason:reason+' [piece: '+pieceName+']';
-  await sb.from('style_feedback').insert({piece_name:pieceName,feedback:'note',reason:fullReason,occasion:'Travel',weather:(ctx.weather&&ctx.weather.weatherProfile)||''});
-  var box=document.getElementById('dislike-'+pieceKey);if(box)box.style.display='none';
-  document.querySelectorAll('[onclick*="showTravelDislike(\''+pieceKey+'\'"]').forEach(function(b){b.textContent='Saved';b.style.color='#4a7a5a';});
-  // Try to fix archive tag if feedback indicates a description error
-  var wardrobeId=null;
-  try{
-    var dayParts=pieceKey.split('-');var di=parseInt(dayParts[1]);var slot=dayParts[2];
-    var dayOutfit=window._lastTravelResult&&window._lastTravelResult.outfits[di];
-    if(dayOutfit&&dayOutfit.outfit&&dayOutfit.outfit[slot])wardrobeId=dayOutfit.outfit[slot].wardrobeId;
-  }catch(e){}
-  if(wardrobeId&&reason.length>8){
-    var allOutfits=window._lastOutfits||[];
-    var piece=allOutfits.find(function(p){return p.id===wardrobeId;});
-    if(piece&&piece.description){
-      try{
-        var fixRes=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:80,system:'Fix wardrobe piece descriptions. Return ONLY the corrected "Name | Category | material" string or exactly NO_CHANGE.',messages:[{role:'user',content:'Description: "'+piece.description+'"\nFeedback: "'+reason+'"\nIf feedback indicates wrong material or factual error in description, return corrected description. Otherwise return NO_CHANGE.'}]})});
-        var fixData=await fixRes.json();
-        var fixedDesc=((fixData.content||[]).map(function(i){return i.text||'';}).join('').trim());
-        if(fixedDesc&&fixedDesc!=='NO_CHANGE'&&fixedDesc.indexOf('|')>=0&&fixedDesc.length<200){
-          await sb.from('outfits').update({description:fixedDesc}).eq('id',wardrobeId);
-          piece.description=fixedDesc;
-        }
-      }catch(e){}
-    }
   }
 }
 function markTravelDayWorn(dayIdx,dayLabel){
@@ -3990,9 +4470,8 @@ async function regenerateTravelDay(dayIdx){
     }).join('\n');
     var fbSection='';
     try{
-      var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(20);
-      var fbNotes=(fbResp.data||[]).filter(function(f){return f.reason;}).map(function(f){return '- '+f.reason;}).join('\n');
-      if(fbNotes)fbSection='\n\nHER FEEDBACK (mandatory):\n'+fbNotes;
+      var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(60);
+      fbSection=feedbackSectionFromRows(fbResp.data||[]);
     }catch(fe){console.warn('Redo feedback fetch failed, continuing without it',fe);}
     var weatherText=ctx.weather?(ctx.weather.weatherProfile+(ctx.weather.assumed?' (assumed typical climate, not a forecast)':'')+(ctx.weather.maxTemp!=null?' ('+ctx.weather.minTemp+'\u00B0\u2013'+ctx.weather.maxTemp+'\u00B0C)':'')+(ctx.weather.assumption?' '+ctx.weather.assumption:'')):'';
     var archiveOnly=ctx.archiveOnly!==undefined?ctx.archiveOnly:travelArchiveOnly;
@@ -4030,6 +4509,7 @@ async function regenerateTravelDay(dayIdx){
       var repaired=repairParityEntries(entries)[dayIdx];
       candidate={outfit:repaired.outfit,why:candidate.why,stylistNote:candidate.stylistNote,wardrobeGap:repaired.wardrobeGap};
     }
+    recordRedoSignal(sb,buildRedoSignal({fullOutfit:true,pieceName:(day.outfit&&day.outfit.top&&day.outfit.top.name)||'Whole outfit',context:day.day,occasion:day.occasion,weather:ctx.weather?ctx.weather.weatherProfile:'',outfitSummary:redoOutfitPieces(day.outfit).map(redoPieceLabel).join('; ')}));
     applyRedoResult(result.outfits,dayIdx,candidate);
     window._lastTravelResult=result;
     renderTravelResult(result,ctx.destination||'',null,null,ctx.tripDays,ctx.weather);
@@ -4286,8 +4766,8 @@ async function composePlanAhead(){
     var tipsStr=textTips.map(function(i){return '- '+(i.ai_summary||(i.text_content||'').split('\n')[0]);}).filter(Boolean).slice(0,15).join('\n');
     var inspoOutfitContext=buildInspirationOutfitContext(regularInspo);
     var fbResp=await sb.from('style_feedback').select('piece_name,feedback,reason,occasion,weather').order('created_at',{ascending:false}).limit(40);
-    var fbNotes=(fbResp.data||[]).filter(function(f){return f.feedback==='note'||f.feedback==='dislike';});
-    var fbContext=fbNotes.length?'\n\nHER FEEDBACK:\n'+fbNotes.slice(0,15).map(function(f){return '- '+(f.reason||f.piece_name);}).join('\n'):'';
+    var fbNotes=(fbResp.data||[]).filter(function(f){return (f.feedback==='note'||f.feedback==='dislike')&&!isRedoSignalRow(f);});
+    var fbContext=(fbNotes.length?'\n\nHER FEEDBACK:\n'+fbNotes.slice(0,15).map(function(f){return '- '+(f.reason||f.piece_name);}).join('\n'):'')+redoSignalsSection(fbResp.data||[]);
     var piecesList=pieces.map(function(o){var parts=(o.description||'').split(' | ');return '[ID:'+o.id+'] '+(parts[1]?'['+parts[1].toUpperCase()+'] ':'')+parts[0];}).join('\n');
     var archiveInstr=planArchiveOnly?'ARCHIVE ONLY: Every piece MUST reference an [ID:xxx] from the wardrobe list.':'Prefer archive pieces with [ID:xxx]. Describe missing pieces vividly.';
     var wornCtx=getWornTopsContext();
@@ -4318,7 +4798,7 @@ async function composePlanAhead(){
         }
       }
     }catch(ve2){console.warn('Plan parity validation skipped',ve2);}
-    seedRedoHistory(result.events);
+    seedRedoHistory(result.events);seedPieceHistory(result.events);
     window._lastPlanResult=result;window._lastPlanEvents=planEvents.slice();window._lastPlanArchiveOnly=planArchiveOnly;window._lastPlanInspoContext=inspoOutfitContext;
     // Batch-load images
     var neededIds=[];
@@ -4364,14 +4844,8 @@ function renderPlanResult(result){
         if(imgSrc)html+='<img src="'+safeImgSrc+'" class="travel-piece-thumb" style="cursor:zoom-in" onclick="openLightbox(\''+safeImgSrc+'\',\''+safePieceName+'\')">';
         else html+='<div class="travel-piece-thumb-empty"><span style="font-size:10px;color:#aaa;text-transform:uppercase;font-weight:700;letter-spacing:0.05em">'+slot.label.slice(0,3).toUpperCase()+'</span></div>';
         html+='<div style="flex:1"><div class="travel-slot-label">'+slot.label+(matched?'<span style="color:#4a7a5a;margin-left:4px">&#10003;</span>':'')+'</div><div class="travel-slot-name">'+piece.name+'</div></div>';
-        html+='<button onclick="showPlanDislike(\''+pieceKey+'\',\''+safePieceName+'\')" style="padding:6px 12px;border:1px solid #e0e0e0;background:#fff;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;flex-shrink:0;color:#000">Feedback</button>';
+        html+='<button id="plan-swap-btn-'+evIdx+'-'+slot.key+'" onclick="swapPlanPiece('+evIdx+',\''+slot.key+'\')" style="padding:6px 12px;border:1px solid #e0e0e0;background:#fff;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;flex-shrink:0;color:#000">&#8635; Swap</button>';
         html+='</div>';
-        html+='<div id="dislike-'+pieceKey+'" style="display:none;margin:4px 0 8px 78px">';
-        html+='<div style="display:flex;gap:6px;align-items:center">';
-        html+='<input type="text" placeholder="Your note on this piece in this outfit..." style="flex:1;border:none;border-bottom:1px solid #000;padding:8px 0;font-size:15px;font-family:\'Cormorant Garamond\',Georgia,serif;color:#000;background:transparent;outline:none" id="reason-'+pieceKey+'">';
-        html+='<button ontouchstart="event.preventDefault();toggleMicForTextarea(\'reason-'+pieceKey+'\',\'mic-reason-'+pieceKey+'\',\'\')" onclick="toggleMicForTextarea(\'reason-'+pieceKey+'\',\'mic-reason-'+pieceKey+'\',\'\')" id="mic-reason-'+pieceKey+'" style="width:34px;height:34px;border-radius:50%;background:#000;border:none;color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0">&#127897;</button>';
-        html+='<button onclick="savePlanDislike(\''+pieceKey+'\',\''+safePieceName+'\')" style="padding:8px 14px;background:#000;border:none;color:#fff;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">Save</button>';
-        html+='</div></div>';
       });
       if(ev.why)html+='<div class="travel-stylist-note">Why: '+ev.why+'</div>';
       if(ev.stylistNote)html+='<div class="travel-stylist-note">'+ev.stylistNote+'</div>';
@@ -4396,29 +4870,6 @@ function renderPlanResult(result){
   var sBtn=document.getElementById('plan-save-btn');if(sBtn)sBtn.disabled=false;
 }
 
-function showPlanDislike(pieceKey,pieceName){
-  var box=document.getElementById('dislike-'+pieceKey);
-  if(!box)return;
-  box.style.display=box.style.display==='none'?'block':'none';
-  if(box.style.display==='block'){var inp=document.getElementById('reason-'+pieceKey);if(inp)inp.focus();}
-}
-async function savePlanDislike(pieceKey,pieceName){
-  var inp=document.getElementById('reason-'+pieceKey);
-  var reason=inp?inp.value.trim():'';
-  if(!reason)return;
-  var ctx=window._planOutfitContext&&window._planOutfitContext[pieceKey];
-  var fullReason=ctx?'Full outfit: '+ctx.outfit+'. Note on '+ctx.slot+' ('+pieceName+'): '+reason:reason+' [piece: '+pieceName+']';
-  var saveBtns=document.querySelectorAll('[onclick*="savePlanDislike(\''+pieceKey+'\'"]');
-  saveBtns.forEach(function(b){b.textContent='Saving...';});
-  try{
-    var insRes=await sb.from('style_feedback').insert({piece_name:pieceName,feedback:'note',reason:fullReason,occasion:'Plan Ahead',weather:''});
-    if(insRes.error)throw new Error(insRes.error.message||'Save failed');
-    var box=document.getElementById('dislike-'+pieceKey);if(box)box.style.display='none';
-    document.querySelectorAll('[onclick*="showPlanDislike(\''+pieceKey+'\'"]').forEach(function(b){b.textContent='\u2713 Saved';b.style.color='#4a7a5a';});
-  }catch(e){
-    saveBtns.forEach(function(b){b.textContent='Failed - tap to retry';});
-  }
-}
 async function savePlanLookFeedback(evIdx,outfitSummary){
   var ta=document.getElementById('plan-fb-text-'+evIdx);
   var text=ta?ta.value.trim():'';
@@ -4470,9 +4921,8 @@ async function regeneratePlanEvent(evIdx){
     }).join('\n');
     var fbSection='';
     try{
-      var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(20);
-      var fbNotes=(fbResp.data||[]).filter(function(f){return f.reason;}).map(function(f){return '- '+f.reason;}).join('\n');
-      if(fbNotes)fbSection='\n\nHER FEEDBACK (mandatory):\n'+fbNotes;
+      var fbResp=await sb.from('style_feedback').select('reason,piece_name').order('created_at',{ascending:false}).limit(60);
+      fbSection=feedbackSectionFromRows(fbResp.data||[]);
     }catch(fe){console.warn('Redo feedback fetch failed, continuing without it',fe);}
     var archiveOnly=window._lastPlanArchiveOnly!==undefined?window._lastPlanArchiveOnly:planArchiveOnly;
     var redoOpts={
@@ -4505,6 +4955,7 @@ async function regeneratePlanEvent(evIdx){
       var repaired=repairParityEntries(planEntriesFor(candidate))[evIdx];
       candidate={outfit:repaired.outfit,why:candidate.why,stylistNote:candidate.stylistNote,wardrobeGap:repaired.wardrobeGap};
     }
+    recordRedoSignal(sb,buildRedoSignal({fullOutfit:true,pieceName:(ev.outfit&&ev.outfit.top&&ev.outfit.top.name)||'Whole outfit',context:ev.dayLabel,occasion:ev.occasion||planEv.occasion,weather:planEv.weather||'',outfitSummary:redoOutfitPieces(ev.outfit).map(redoPieceLabel).join('; ')}));
     applyRedoResult(result.events,evIdx,candidate);
     window._lastPlanResult=result;
     var neededIds=[];['top','bottom','shoes','outerwear','accessories'].forEach(function(k){var pc=candidate.outfit[k];if(pc&&pc.wardrobeId)neededIds.push(pc.wardrobeId);});
