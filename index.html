@@ -347,7 +347,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .chat-box{border:1px solid var(--border);border-radius:var(--radius);background:#FFF;box-shadow:var(--shadow-sm)}
 .chat-header{background:var(--surface);color:var(--burgundy)}
 .chat-msg-ai{font-family:var(--serif);font-size:18px}
-.wardrobe-subnav,.archive-type-nav{gap:10px}
+.wardrobe-subnav,.archive-type-nav{gap:8px;overflow-x:auto;padding-bottom:2px}.wardrobe-subnav .subnav-btn{flex:1 0 auto;padding-left:14px;padding-right:14px}
 .subnav-btn,.archive-type-btn{border:1px solid var(--border);border-radius:999px;background:#FFF;color:var(--text-mid);font-size:11px;padding:13px 6px}
 .subnav-btn.active,.archive-type-btn.active{background:var(--ink);border-color:var(--ink);color:#FFF}
 .filter-row{gap:8px}
@@ -439,6 +439,26 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .worn-date-clear{border:1px solid var(--border);border-radius:999px;background:#FFF;color:var(--text-mid);padding:12px 16px;font-size:12px;font-weight:600;cursor:pointer}
 #plan-save-btn{background:var(--burgundy)!important;border-radius:999px!important}
 #wore-this-btn{border-color:var(--burgundy)!important;color:var(--burgundy)!important;border-radius:999px!important}
+
+.feature-box{border:1px solid #EAD9DE;border-radius:var(--radius);background:#fff;box-shadow:var(--shadow-sm);padding:18px;margin-bottom:18px}
+.feature-title{font-family:var(--serif);font-size:24px;font-weight:700;color:var(--ink)}
+.feature-sub{font-size:14px;color:var(--text-dim);font-style:italic;line-height:1.5;margin:4px 0 12px}
+.reject-box{margin-top:14px}.reject-label{font-size:12px;letter-spacing:.2em;text-transform:uppercase;font-weight:700;color:var(--text-dim)}
+.tell-more{margin-top:8px}.tell-more summary{font-size:13px;color:var(--burgundy);font-weight:700;cursor:pointer;padding:6px 0}
+.packing-check-item{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #F0E9DE;font-family:var(--serif);font-size:18px;cursor:pointer}
+.packing-check-item input{width:22px;height:22px;accent-color:var(--burgundy)}
+.packing-check-item.done span{text-decoration:line-through;color:var(--text-dim)}
+.packing-progress{height:8px;background:#EAD9DE;border-radius:999px;overflow:hidden;margin:10px 0}.packing-progress div{height:100%;background:var(--burgundy);transition:width .3s}
+.visual-filters{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:0 0 16px}
+.color-dot{width:34px;height:34px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #D8CFC4;cursor:pointer;padding:0}
+.color-dot.active{box-shadow:0 0 0 3px var(--burgundy)}
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stat-card{position:relative;border-radius:var(--radius-sm);overflow:hidden;background:#fff;border:1px solid var(--border);box-shadow:var(--shadow-sm)}
+.stat-card img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:#f0f0f0}
+.stat-badge{position:absolute;top:8px;left:8px;background:var(--burgundy);color:#fff;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700}
+.stat-name{position:absolute;left:0;right:0;bottom:0;background:rgba(18,16,16,.72);color:#fff;padding:8px 10px;font-size:14px;font-weight:700;line-height:1.3}
+.stat-chips{display:flex;flex-wrap:wrap;gap:6px}.stat-chip{border:1px solid #EAD9DE;background:#FBF4F6;color:var(--burgundy);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700}
+.buy-verdict{font-family:var(--serif);font-size:26px;font-weight:700;color:var(--burgundy);line-height:1.25}
+.batch-card.review{border-color:#B08A96;border-width:2px}.batch-card-status.review{background:rgba(107,45,62,.92);color:#fff}
 @media (max-width:420px){.main{padding:30px 18px 120px}.result-title{font-size:36px}.mode-label{font-size:23px}}
 </style>
 </head>
@@ -664,14 +684,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
           <div class="voice-feedback-desc">Speak or type &mdash; what worked, what didn&rsquo;t. The more detail, the smarter I get.</div>
           <div style="font-size:12px;letter-spacing:.2em;text-transform:uppercase;font-weight:700;color:var(--text-dim);margin-top:12px">&#128078; Not for me because&hellip;</div>
           <div class="reason-chips" id="reason-chips">
+            <button class="reason-chip" onclick="saveThumbsDownReason('Doesn\'t go together',this)">Doesn&rsquo;t go together</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Material / fabric',this)">Material / fabric</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Shape / silhouette',this)">Shape / silhouette</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Colour',this)">Colour</button>
             <button class="reason-chip" onclick="saveThumbsDownReason('Too formal',this)">Too formal</button>
             <button class="reason-chip" onclick="saveThumbsDownReason('Too casual',this)">Too casual</button>
-            <button class="reason-chip" onclick="saveThumbsDownReason('Colour',this)">Colour</button>
-            <button class="reason-chip" onclick="saveThumbsDownReason('Fit',this)">Fit</button>
             <button class="reason-chip" onclick="saveThumbsDownReason('Weather',this)">Weather</button>
             <button class="reason-chip" onclick="saveThumbsDownReason('Repeat',this)">Repeat</button>
           </div>
           <div class="voice-status" id="reason-chip-status"></div>
+          <div style="font-size:13px;color:var(--text-dim);font-style:italic;margin:8px 0">Tell me more (optional) &mdash; voice or text, only if you feel like it:</div>
           <div class="voice-feedback-row">
             <textarea class="voice-feedback-textarea" id="stylist-feedback-text" rows="3" placeholder="e.g. Love the shoes but the shirt is too casual for tonight..."></textarea>
             <button class="mic-btn-voice" id="mic-stylist-fb" onclick="toggleMicForFeedback('stylist-feedback-text','mic-stylist-fb','stylist-fb-status')">&#127897;</button>
@@ -741,12 +764,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
         <button class="subnav-btn active" id="btn-gallery" onclick="switchWardrobe('gallery')">View</button>
         <button class="subnav-btn" id="btn-upload" onclick="switchWardrobe('upload')">+ Add</button>
         <button class="subnav-btn" id="btn-batch" onclick="switchWardrobe('batch')" style="border-left:2px solid #6B2D3E;color:#6B2D3E">&#10010; Batch</button>
+        <button class="subnav-btn" id="btn-stats" onclick="switchWardrobe('stats')">Stats</button>
+        <button class="subnav-btn" id="btn-buy" onclick="switchWardrobe('buy')">Buy?</button>
       </div>
       <div id="wardrobe-batch" style="display:none">
         <input type="file" id="batch-file-input" accept="image/*" multiple style="display:none" onchange="handleBatchFiles(this.files)">
         <div id="batch-feedback" style="display:none" class="feedback-msg"></div>
         <div id="batch-intro">
-          <div style="font-size:15px;color:#444;font-style:italic;line-height:1.7;margin-bottom:20px">Select multiple photos — AI will analyze each one and suggest a name, category, occasion and weather tags. Review quickly and save all at once.</div>
+          <div style="font-size:15px;color:#444;font-style:italic;line-height:1.7;margin-bottom:20px">Select multiple photos — winter coats welcome. AI analyses them one by one, auto-tags category, colour, season, occasion and weather, and only asks you to check the uncertain ones. Descriptions stay behind the scenes; the gallery stays pictures.</div>
           <div class="batch-upload-zone" onclick="document.getElementById('batch-file-input').click()">
             <div style="font-size:28px;margin-bottom:8px">&#128247;</div>
             <div class="upload-title" style="color:#6B2D3E">Select Pieces to Batch Upload</div>
@@ -755,6 +780,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
         </div>
         <div id="batch-analyzing-bar" style="display:none" class="batch-progress">
           <span id="batch-progress-text">Analysing photos...</span>
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+            <button class="reason-chip" id="batch-pause-btn" onclick="toggleBatchPause()">Pause</button>
+            <button class="reason-chip" id="batch-cancel-btn" onclick="cancelBatchAnalysis()">Cancel</button>
+            <button class="reason-chip" id="batch-resume-btn" onclick="resumeBatchAnalysis()" style="display:none">Resume analysis</button>
+            <button class="reason-chip" id="batch-review-only-btn" onclick="toggleBatchReviewOnly()">Show only to check</button>
+          </div>
+          <div id="batch-review-note" style="font-size:14px;color:var(--text-dim);font-style:italic;margin-top:8px"></div>
         </div>
         <div id="batch-review-section" style="display:none">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
@@ -771,12 +803,28 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
       <div class="archive-type-nav" id="archive-type-nav" style="display:flex">
         <button class="archive-type-btn active" id="btn-looks" onclick="switchArchiveType('looks',this)">Looks</button>
         <button class="archive-type-btn" id="btn-pieces" onclick="switchArchiveType('pieces',this)">Pieces</button>
+        <button class="archive-type-btn" id="btn-inspirations-type" onclick="switchTab('inspiration',document.getElementById('inspiration-tab'))">Inspirations</button>
       </div>
       <div id="archive-search-bar" style="display:flex;align-items:center;gap:8px;margin-bottom:16px;border-bottom:2px solid #000;padding-bottom:10px">
         <span style="font-size:18px">&#128269;</span>
         <input id="archive-search-input" type="text" placeholder="Search by name, colour, material..." autocomplete="off" style="flex:1;border:none;font-size:15px;font-family:'Cormorant Garamond',Georgia,serif;background:transparent;outline:none;color:#000" oninput="onArchiveSearch(this.value)">
         <button id="archive-search-mic" onclick="toggleMicForSearch('archive-search-input','archive-search-mic',onArchiveSearch)" style="background:none;border:none;font-size:18px;cursor:pointer;padding:0 2px;transition:transform 0.1s">&#127908;</button>
         <button id="archive-search-clear" onclick="clearArchiveSearch()" style="display:none;background:none;border:none;font-size:18px;color:#999;cursor:pointer;padding:0 4px">&#10005;</button>
+      </div>
+      <div id="wardrobe-stats" style="display:none">
+        <div class="feature-box"><div class="feature-title">What you actually wear</div>
+        <div class="feature-sub">From your calendar worn log and archive. Picture-first, no homework. Cost-per-wear is skipped for now — no price typing.</div>
+        <button class="btn-primary" onclick="loadWearStats()">Refresh stats</button>
+        <div id="wear-stats-content" style="margin-top:16px"></div></div>
+      </div>
+      <div id="wardrobe-buy" style="display:none">
+        <div class="feature-box"><div class="feature-title">Should I buy this?</div>
+        <div class="feature-sub">Photograph it in the store. I check duplicates you own, three outfits it would make, and whether it fills a real gap. No shopping links, nothing saved unless you add it yourself.</div>
+        <input type="file" id="buy-check-file" accept="image/*" style="display:none" onchange="handleBuyCheckPhoto(this.files)">
+        <img id="buy-check-preview" alt="" style="width:100%;max-height:340px;object-fit:cover;object-position:top;border-radius:12px;display:none;margin-bottom:12px">
+        <button class="btn-ghost" onclick="document.getElementById('buy-check-file').click()">Take / choose photo</button>
+        <button class="btn-primary" id="buy-check-btn" onclick="runBuyCheck()" disabled style="margin-top:10px">Add photo first</button>
+        <div id="buy-check-result" style="margin-top:16px"></div></div>
       </div>
       <div id="wardrobe-gallery">
         <div class="redescribe-box" id="redescribe-box">
@@ -790,6 +838,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
             <button id="redescribe-cancel-btn" onclick="cancelRedescribe()">Cancel</button>
           </div>
         </div>
+        <div class="section-label" style="margin-bottom:8px">Colour &amp; season</div>
+        <div class="visual-filters" id="visual-filters"></div>
         <div id="looks-filters" style="margin-bottom:16px">
           <div class="section-label" style="margin-bottom:8px">Occasion</div>
           <div class="filter-row">
@@ -3539,12 +3589,17 @@ function switchWardrobe(view){
   document.getElementById('wardrobe-gallery').style.display=view==='gallery'?'block':'none';
   document.getElementById('wardrobe-upload').style.display=view==='upload'?'block':'none';
   document.getElementById('wardrobe-batch').style.display=view==='batch'?'block':'none';
+  var statsEl=document.getElementById('wardrobe-stats');if(statsEl)statsEl.style.display=view==='stats'?'block':'none';
+  var buyEl=document.getElementById('wardrobe-buy');if(buyEl)buyEl.style.display=view==='buy'?'block':'none';
   document.getElementById('archive-type-nav').style.display=view==='gallery'?'flex':'none';
   document.getElementById('archive-search-bar').style.display=view==='gallery'?'flex':'none';
   document.getElementById('btn-gallery').classList.toggle('active',view==='gallery');
   document.getElementById('btn-upload').classList.toggle('active',view==='upload');
   var batchBtn=document.getElementById('btn-batch');if(batchBtn)batchBtn.classList.toggle('active',view==='batch');
-  if(view==='gallery')loadGallery();
+  var statsBtn=document.getElementById('btn-stats');if(statsBtn)statsBtn.classList.toggle('active',view==='stats');
+  var buyBtn=document.getElementById('btn-buy');if(buyBtn)buyBtn.classList.toggle('active',view==='buy');
+  if(view==='gallery'){renderVisualFilters();loadGallery();}
+  if(view==='stats')loadWearStats();
 }
 function switchArchiveType(type,btn){
   archiveViewType=type;document.querySelectorAll('.archive-type-btn').forEach(function(b){b.classList.remove('active');});btn.classList.add('active');
@@ -3853,7 +3908,11 @@ async function compressImage(dataUrl,maxWidth){
 }
 function richAnalysisSystem(isPiece){
   return isPiece
-    ? 'Fashion analyst cataloguing one wardrobe piece so the app can style it accurately. Describe ONLY what is visible - never invent fabric, brand or details. Respond ONLY in JSON: {"name":"[Color] [Material if visible] [Silhouette/Cut] [Item Type]","description":"detailed: exact color/pattern, fabric look, cut, sleeve/neckline/length, fit, texture, embellishment","category":"Top/Bottom/Dress/Shoes/Outerwear/Accessory/Bag/Jewellery","material":"visible material or empty","colors":["every color, dominant first"],"silhouette":"fit, volume, length, waist/hem where relevant","style_notes":"what it pairs with, occasion/season it suits, statement or quiet"}'
+    ? 'Fashion analyst cataloguing one wardrobe piece so the app can style it accurately. Describe ONLY what is visible - never invent fabric, brand or details. Respond ONLY in JSON: {"name":"[Color] [Material if visible] [Silhouette/Cut] [Item Type]","description":"detailed: exact color/pattern, fabric look, cut, sleeve/neckline/length, fit, texture, embellishment","category":"Top/Bottom/Dress/Shoes/Outerwear/Accessory/Bag/Jewellery","material":"visible material or empty","colors":["every color, dominant first"],\n'
+      +'"seasons":["Warm","Mild","Cold/Rain","Winter"],\n'
+      +'"confidence":"high|medium|low",\n'
+      +'"uncertain_reason":"empty unless low confidence",\n'
+      +'"silhouette":"fit, volume, length, waist/hem where relevant","style_notes":"what it pairs with, occasion/season it suits, statement or quiet"}'
     : 'Fashion analyst cataloguing a mirror photo of an outfit Isabella actually wore, so the app can learn her real combinations. Describe ONLY what is visible - never invent pieces, fabrics or details. Respond ONLY in JSON: {"description":"overall look in one vivid sentence","pieces":[{"category":"Top","description":"exact color, fabric, cut, sleeve and fit"},{"category":"Bottom","description":"exact color, fabric, cut and length"},{"category":"Dress","description":"only if she wears a dress"},{"category":"Shoes","description":"exact type, color, heel"},{"category":"Outerwear","description":"only if visible"},{"category":"Accessories","description":"only if visible: belt, bag, jewellery"}],"colors":["every color worn, dominant first"],"silhouette":"proportions: volume, length, waist definition (tuck/belt/fitted)","formula":"the outfit formula in a few words, e.g. fitted knit + wide-leg trousers + loafers","mood":"polished/relaxed/evening/etc and occasion/season it suits","style_notes":"color pairing and styling details worth learning from"}';
 }
 async function analyzePhotoStrict(imageData,isPiece,pieceName,categoryTag){
@@ -3931,22 +3990,7 @@ function getRecentWornCalendarContext(){
     return '\n\nRECENTLY WORN (calendar, last 3 days) - REPEAT AWARENESS: do not repeat these outfits or their tops/dresses today; rotate tops and formulas. Bottoms/shoes may repeat if they are capsule pieces:\n'+lines.join('\n');
   }catch(e){return '';}
 }
-async function saveThumbsDownReason(reason,btn){
-  var opt=currentOptions[currentOptionIdx];
-  var pieces=opt?suggestedOutfitPieces(opt):[];
-  if(btn){btn.disabled=true;btn.style.background='var(--burgundy)';btn.style.color='#fff';}
-  var st=document.getElementById('reason-chip-status');
-  try{
-    var res=await sb.from('style_feedback').insert({piece_name:'Look feedback',feedback:'dislike',
-      reason:'Thumbs down: '+reason+(pieces.length?' | Look: '+pieces.join(' | '):''),
-      occasion:selectedOccasion||'Day',weather:selectedWeatherStyle||''});
-    if(res.error)throw new Error(res.error.message||'Save failed');
-    if(st)st.textContent='Noted: '+reason.toLowerCase()+' — I will steer away from that.';
-  }catch(e){
-    if(st)st.textContent='Could not save that. Try again.';
-    if(btn){btn.disabled=false;btn.style.background='';btn.style.color='';}
-  }
-}
+async function saveThumbsDownReason(reason,btn){return saveRejectReason('style',currentOptionIdx,reason,btn);}
 function todayStrLocal(){
   var t=new Date();
   return t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
@@ -4102,44 +4146,72 @@ var BATCH_CATEGORIES=['Top','Bottom','Dress','Shoes','Outerwear','Accessory','Ba
 var BATCH_OCCASIONS=['Day','Work','Night Out','Event'];
 var BATCH_WEATHERS=['Warm','Mild','Cold/Rain','Winter'];
 
-function handleBatchFiles(files){
+var _batchPaused=false,_batchCancelled=false,_batchRunning=false,_batchReviewOnly=false;
+function batchQueueCounts(){
+  return{total:batchItems.length,
+    done:batchItems.filter(function(x){return x.status==='done'||x.status==='review'||x.status==='saved'||x.status==='error';}).length,
+    review:batchItems.filter(function(x){return x.status==='review';}).length,
+    queued:batchItems.filter(function(x){return x.status==='queued'||x.status==='analyzing';}).length};
+}
+function updateBatchProgress(){
+  var c=batchQueueCounts();
+  var t=document.getElementById('batch-progress-text');
+  if(t)t.textContent=(_batchCancelled?'Paused — ':'Analysing ')+c.done+'/'+c.total+'...'+(c.review?' '+c.review+' to check.':'');
+  var note=document.getElementById('batch-review-note');
+  if(note)note.textContent=c.review?c.review+' uncertain — only those need your eyes. The rest are auto-tagged.':'';
+  var resume=document.getElementById('batch-resume-btn');
+  if(resume)resume.style.display=(_batchCancelled&&c.queued)?'':'none';
+  var pause=document.getElementById('batch-pause-btn');
+  if(pause)pause.textContent=_batchPaused?'Resume':'Pause';
+}
+function toggleBatchPause(){_batchPaused=!_batchPaused;updateBatchProgress();if(!_batchPaused)processBatchQueue();}
+function cancelBatchAnalysis(){_batchCancelled=true;_batchPaused=false;updateBatchProgress();}
+function resumeBatchAnalysis(){_batchCancelled=false;_batchPaused=false;processBatchQueue();}
+function toggleBatchReviewOnly(){
+  _batchReviewOnly=!_batchReviewOnly;
+  batchItems.forEach(function(item){
+    var card=document.getElementById('batch-card-'+item.id);
+    if(card)card.style.display=(_batchReviewOnly&&item.status!=='review')?'none':'';
+  });
+  var b=document.getElementById('batch-review-only-btn');
+  if(b)b.textContent=_batchReviewOnly?'Show all':'Show only to check';
+}
+function readFileDataUrl(file){return new Promise(function(resolve,reject){var r=new FileReader();r.onload=function(e){resolve(e.target.result);};r.onerror=reject;r.readAsDataURL(file);});}
+async function processBatchQueue(){
+  if(_batchRunning)return;_batchRunning=true;
+  var bar=document.getElementById('batch-analyzing-bar');if(bar)bar.style.display='block';
+  while(true){
+    if(_batchCancelled||_batchPaused)break;
+    var item=batchItems.find(function(x){return x.status==='queued';});
+    if(!item)break;
+    item.status='analyzing';refreshBatchCard(item);updateBatchProgress();
+    await analyzeBatchItem(item);
+    updateBatchProgress();updateBatchSaveBtn();
+  }
+  _batchRunning=false;updateBatchProgress();updateBatchSaveBtn();
+  var c=batchQueueCounts();
+  if(!c.queued&&bar&&!_batchCancelled)bar.style.display=c.review?'block':'none';
+}
+async function handleBatchFiles(files){
   var newFiles=Array.from(files);
-  setTimeout(function(){
-    var inp=document.getElementById('batch-file-input');
-    if(inp)inp.value='';
-  },500);
+  setTimeout(function(){var inp=document.getElementById('batch-file-input');if(inp)inp.value='';},500);
   if(!newFiles.length)return;
   document.getElementById('batch-intro').style.display='none';
   document.getElementById('batch-review-section').style.display='block';
-  var progressBar=document.getElementById('batch-analyzing-bar');
-  progressBar.style.display='block';
-  var done=0;
-  var total=newFiles.length;
-  document.getElementById('batch-progress-text').textContent='Analysing 0/'+total+'...';
-  newFiles.forEach(function(file){
-    var reader=new FileReader();
-    reader.onload=function(e){
-      var itemId=Date.now()+Math.random();
-      var item={id:itemId,img:e.target.result,status:'analyzing',name:'',category:'',occasions:[],weathers:[]};
-      batchItems.push(item);
-      renderBatchCard(item);
-      analyzeBatchItem(item,function(){
-        done++;
-        document.getElementById('batch-progress-text').textContent='Analysing '+done+'/'+total+'...';
-        if(done>=total){
-          progressBar.style.display='none';
-          updateBatchSaveBtn();
-        }
-      });
-    };
-    reader.readAsDataURL(file);
-  });
+  _batchCancelled=false;_batchPaused=false;
+  for(var i=0;i<newFiles.length;i++){
+    var img=await readFileDataUrl(newFiles[i]);
+    var item={id:Date.now()+Math.random()+i,img:img,status:'queued',name:'',category:'',occasions:[],weathers:[],seasons:[],colors:[]};
+    batchItems.push(item);renderBatchCard(item);
+  }
+  updateBatchProgress();
+  processBatchQueue();
 }
 
 function renderBatchCard(item){
   var grid=document.getElementById('batch-review-grid');
   var div=document.createElement('div');
-  div.className='batch-card';
+  div.className='batch-card'+(item.status==='review'?' review':'');
   div.id='batch-card-'+item.id;
   div.innerHTML=buildBatchCardHTML(item);
   grid.appendChild(div);
@@ -4152,6 +4224,8 @@ function buildBatchCardHTML(item){
   else if(item.status==='done'){statusLabel='Ready';statusClass='done';}
   else if(item.status==='saved'){statusLabel='Saved';statusClass='done';}
   else if(item.status==='error'){statusLabel='Error';statusClass='err';}
+  else if(item.status==='review'){statusLabel='Check';statusClass='review';}
+  else if(item.status==='queued'){statusLabel='Queued';statusClass='analyzing';}
 
   var catOptions=BATCH_CATEGORIES.map(function(c){
     var sel=item.category===c?'selected':'';
@@ -4182,7 +4256,7 @@ function buildBatchCardHTML(item){
       +'<div class="batch-tag-row">'+wxTags+'</div>';
   }
 
-  return '<img class="batch-card-img" src="'+item.img+'">'
+  return '<img class="batch-card-img" src="'+item.img+'">'+(item.uncertainReason?'<div style="padding:8px 12px;font-size:13px;color:var(--burgundy);font-style:italic">Check: '+escBatchVal(item.uncertainReason)+'</div>':'')
     +'<div class="batch-card-status '+statusClass+'">'+statusLabel+'</div>'
     +'<button class="batch-card-remove" onclick="removeBatchItem('+item.id+')">&#10005;</button>'
     +'<div class="batch-card-body">'
@@ -4200,7 +4274,7 @@ function escBatchVal(str){
 
 function refreshBatchCard(item){
   var card=document.getElementById('batch-card-'+item.id);
-  if(card)card.innerHTML=buildBatchCardHTML(item);
+  if(card){card.className='batch-card'+(item.status==='review'?' review':'');card.innerHTML=buildBatchCardHTML(item);if(_batchReviewOnly&&item.status!=='review')card.style.display='none';}
 }
 
 function batchUpdateName(id,val){
@@ -4213,6 +4287,7 @@ function batchUpdateCategory(id,val){
   var item=batchItems.find(function(x){return x.id===id;});
   if(!item)return;
   item.category=val;
+  if(item.status==='review'&&!batchItemNeedsReview(item)){item.status='done';item.uncertainReason='';}
   var isAcc=ACCESSORY_CATS.indexOf(val)>=0;
   if(isAcc){item.occasions=[];item.weathers=[];}
   refreshBatchCard(item);
@@ -4231,7 +4306,8 @@ function batchToggleTag(id,type,val,btn){
     if(idx2>=0){item.weathers.splice(idx2,1);btn.classList.remove('on');}
     else{item.weathers.push(val);btn.classList.add('on');}
   }
-  updateBatchSaveBtn();
+  if(item.status==='review'&&!batchItemNeedsReview(item)){item.status='done';item.uncertainReason='';refreshBatchCard(item);}
+  updateBatchSaveBtn();updateBatchProgress();
 }
 
 function removeBatchItem(id){
@@ -4249,13 +4325,21 @@ function updateBatchSaveBtn(){
   var allReady=ready.length>0&&ready.every(function(x){
     var isAcc=ACCESSORY_CATS.indexOf(x.category)>=0;
     var tagsOk=isAcc?true:(x.occasions.length>0&&x.weathers.length>0);
-    return x.category&&tagsOk&&x.status!=='analyzing';
+    return x.category&&tagsOk&&x.status!=='analyzing'&&x.status!=='queued';
   });
   btn.disabled=!allReady;
   var count=ready.length;
   btn.textContent=allReady?'Save '+count+' Piece'+(count===1?'':'s'):'Complete tags above';
 }
 
+function batchItemNeedsReview(item){
+  if(!item)return true;
+  if(item.confidence==='low')return true;
+  if(!item.name||!item.category)return true;
+  var isAcc=ACCESSORY_CATS.indexOf(item.category)>=0;
+  if(!isAcc&&(!(item.occasions||[]).length||!(item.weathers||[]).length))return true;
+  return false;
+}
 async function analyzeBatchItem(item,callback){
   try{
     var compressed=await compressImage(item.img,700);
@@ -4274,6 +4358,9 @@ async function analyzeBatchItem(item,callback){
       +'"material":"e.g. linen, cotton, wool, silk, leather, synthetic",\n'
       +'"description":"detailed behind-the-scenes note: exact color/pattern, fabric look, cut, sleeve/neckline/length, fit, texture, embellishment - only what is visible",\n'
       +'"colors":["every color, dominant first"],\n'
+      +'"seasons":["Warm","Mild","Cold/Rain","Winter"],\n'
+      +'"confidence":"high|medium|low - low if category/material/silhouette is genuinely unclear",\n'
+      +'"uncertain_reason":"empty unless confidence is low: what needs her eye",\n'
       +'"style_notes":"what it pairs with, statement or quiet"\n'
       +'}\n'
       +'MATERIAL RULES: linen/cotton/light = Warm. Medium fabrics = Warm+Mild. Wool/thick knit = Cold/Rain+Winter. Heavy coat = Winter.\n'
@@ -4292,10 +4379,15 @@ async function analyzeBatchItem(item,callback){
     var isAcc=ACCESSORY_CATS.indexOf(item.category)>=0;
     item.occasions=isAcc?[]:(parsed.occasions||[]);
     item.weathers=isAcc?[]:(parsed.weathers||[]);
-    item.status='done';
+    item.seasons=parsed.seasons||item.weathers;
+    item.confidence=parsed.confidence||'medium';
+    item.uncertainReason=parsed.uncertain_reason||'';
+    item.status=batchItemNeedsReview(item)?'review':'done';
+    if(item.status==='review'&&!item.uncertainReason)item.uncertainReason='category or tags need a quick check';
     item._compressed=compressed;
   }catch(e){
-    item.status='done';
+    item.status='review';
+    item.uncertainReason='analysis failed — name/category need your eye';
     item.name='';
     item.category='';
     item.occasions=[];
@@ -4320,6 +4412,7 @@ async function batchSaveAll(){
       var isAcc=ACCESSORY_CATS.indexOf(item.category)>=0;
       var richDetail=[item.description||'',item.styleNotes||''].filter(Boolean).join('. ');
       if(item.colors&&item.colors.length)richDetail+=(richDetail?'. ':'')+'Colors: '+item.colors.join(', ');
+      if(item.seasons&&item.seasons.length)richDetail+=(richDetail?'. ':'')+'Season: '+item.seasons.join(', ');
       var desc=[item.name,item.category,item.material,richDetail].filter(Boolean).join(' | ');
       var insResult=await insertWithPhoto('outfits',{
         occasion:isAcc?'All':item.occasions.join(','),
@@ -4353,7 +4446,7 @@ async function batchSaveAll(){
 }
 
 function resetBatch(){
-  batchItems=[];
+  batchItems=[];_batchPaused=false;_batchCancelled=false;_batchReviewOnly=false;
   document.getElementById('batch-review-grid').innerHTML='';
   document.getElementById('batch-review-section').style.display='none';
   document.getElementById('batch-analyzing-bar').style.display='none';
@@ -4410,6 +4503,7 @@ function filterBy(type,val,btn){
   btn.classList.add('active');loadGallery();
 }
 async function loadGallery(){
+  renderVisualFilters();
   document.getElementById('gallery-loading').style.display='block';
   document.getElementById('gallery-grid').style.display='none';
   document.getElementById('gallery-empty').style.display='none';
@@ -4417,7 +4511,7 @@ async function loadGallery(){
     var isPiecesView=archiveViewType==='pieces';
     var resp=await sb.from('outfits').select('id,photo_type,description,occasion,weather,image_url').order('created_at',{ascending:false}).limit(300);
     if(resp.error)throw new Error(resp.error.message||JSON.stringify(resp.error));
-    var allRows=resp.data||[];
+    var allRows=resp.data||[];window._archiveRows=allRows;
     document.getElementById('archive-tab').textContent='Archive \u2014 '+allRows.length;
     var typeRows=allRows.filter(function(item){
       var pt=(item.photo_type||'').trim().toLowerCase();
@@ -4439,6 +4533,7 @@ async function loadGallery(){
       var wxOk=filterWeather==='All'||wx===''||wx.toLowerCase()==='all'||wx.split(',').some(function(w){return w.trim().toLowerCase()===filterWeather.toLowerCase();});
       return occOk&&wxOk;
     });
+    data=data.filter(function(item){return archiveItemMatchesVisualFilters(item,visualFilterState(),wornCalendarEntries());});
     if(archiveSearch){
       data=data.filter(function(item){
         var haystack=((item.description||'')+' '+(item.occasion||'')+' '+(item.weather||'')).toLowerCase();
@@ -4448,7 +4543,7 @@ async function loadGallery(){
     document.getElementById('gallery-loading').style.display='none';
     if(!data||data.length===0){
       document.getElementById('gallery-empty').style.display='block';
-      var isFiltered=(isPiecesView&&(filterCategory!=='All'||filterOccasion!=='All'||filterWeather!=='All'))||(!isPiecesView&&(filterOccasion!=='All'||filterWeather!=='All'));
+      var isFiltered=(isPiecesView&&(filterCategory!=='All'||filterOccasion!=='All'||filterWeather!=='All'))||(!isPiecesView&&(filterOccasion!=='All'||filterWeather!=='All'))||filterColor!=='All'||filterSeason!=='All'||filterNotWorn;
       document.getElementById('gallery-empty').querySelector('.empty-text').textContent=(isFiltered||archiveSearch)?'No items match. ('+typeRows.length+' total)':'Nothing here yet. (DB: '+allRows.length+', type: '+typeRows.length+')';
       return;
     }
@@ -5134,20 +5229,14 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
       if(day.why)html+='<div class="travel-stylist-note">Why: '+day.why+'</div>';
       if(day.stylistNote)html+='<div class="travel-stylist-note">'+day.stylistNote+'</div>';
       if(day.wardrobeGap)html+='<div class="travel-stylist-note">'+day.wardrobeGap+'</div>';
+      html+=rejectChipsHtml('travel',dayIdx-1);
       html+='</div>';
     });
   }
-  if(result.packingList){
-    html+='<div class="section-label" style="margin-bottom:18px;margin-top:8px">Packing List</div><div class="packing-list-box">';
-    [{key:'tops',label:'Tops'},{key:'bottoms',label:'Bottoms'},{key:'shoes',label:'Shoes'},{key:'outerwear',label:'Outerwear'},{key:'accessories',label:'Accessories'},{key:'extras',label:'Extras'}].forEach(function(cat){
-      var items=result.packingList[cat.key];if(!items||!items.length)return;
-      html+='<div style="margin-bottom:16px"><div class="packing-cat-label">'+cat.label+'</div>';
-      items.forEach(function(item){var cleanItem=item.replace(/\[ID:[^\]]+\]\s*/g,'').trim();if(cleanItem)html+='<div class="packing-item">'+cleanItem+'</div>';});
-      html+='</div>';
-    });
-    html+='</div>';
-  }
+  html+='<div id="packing-checklist"></div><div id="capsule-view"></div>';
   document.getElementById('travel-result-content').innerHTML=html;
+  initPackingChecklist(result,destination,dateFrom,dateTo);
+  renderCapsuleView(result,destination,weather);
   document.getElementById('travel-plan-btn').disabled=false;document.getElementById('travel-plan-btn').textContent='Plan My Wardrobe';
   var fbTa=document.getElementById('travel-feedback-text');if(fbTa)fbTa.value='';
   var fbSt=document.getElementById('travel-fb-status');if(fbSt)fbSt.textContent='';
@@ -5616,7 +5705,8 @@ function renderPlanResult(result){
       // Full-look feedback box per event
       html+='<div class="voice-feedback-box" style="margin-top:16px">';
       html+='<div class="voice-feedback-title">Feedback on this look</div>';
-      html+='<div class="voice-feedback-desc">What worked, what didn&rsquo;t for '+ev.dayLabel+'.</div>';
+      html+='<div class="voice-feedback-desc">One tap if it is not for you. Tell me more only if you feel like it.</div>';
+      html+=rejectChipsHtml('plan',evIdx);
       html+='<div class="voice-feedback-row">';
       html+='<textarea class="voice-feedback-textarea" id="plan-fb-text-'+evIdx+'" rows="2" placeholder="e.g. Too casual for this meeting, swap the shoes..."></textarea>';
       html+='<button class="mic-btn-voice" id="mic-plan-fb-'+evIdx+'" ontouchstart="event.preventDefault();toggleMicForFeedback(\'plan-fb-text-'+evIdx+'\',\'mic-plan-fb-'+evIdx+'\',\'plan-fb-status-'+evIdx+'\')" onclick="toggleMicForFeedback(\'plan-fb-text-'+evIdx+'\',\'mic-plan-fb-'+evIdx+'\',\'plan-fb-status-'+evIdx+'\')">&#127897;</button>';
@@ -5964,6 +6054,349 @@ async function saveWhatIWore(){
     btn.disabled=false;btn.textContent='Could not save - tap to retry';
   }
 }
+
+// ── PR #10 full set: reject chips, packing, capsule, stats, buy-check, filters ──
+var REJECT_REASONS=["Doesn't go together",'Material / fabric','Shape / silhouette','Colour','Too formal','Too casual','Weather','Repeat'];
+function escHtml(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function rejectChipsHtml(context,idx){
+  var chips=REJECT_REASONS.map(function(r){
+    return '<button class="reason-chip" onclick="saveRejectReason(\''+context+'\','+idx+',\''+r.replace(/'/g,"\\'")+'\',this)">'+escHtml(r)+'</button>';
+  }).join('');
+  var micId=context+'-fb-mic-'+idx,taId=context+'-fb-text-'+idx,stId=context+'-fb-status-'+idx;
+  var tellMore='';
+  if(context==='travel'){
+    tellMore='<details class="tell-more"><summary>Tell me more (optional)</summary>'
+      +'<div class="voice-feedback-row"><textarea class="voice-feedback-textarea" id="'+taId+'" rows="2" placeholder="Only if you feel like explaining..."></textarea>'
+      +'<button class="mic-btn-voice" id="'+micId+'" onclick="toggleMicForFeedback(\''+taId+'\',\''+micId+'\',\''+stId+'\')">&#127897;</button></div>'
+      +'<div class="voice-status" id="'+stId+'"></div>'
+      +'<button class="voice-feedback-save" onclick="saveRejectTellMore(\''+context+'\','+idx+')">Save note</button></details>';
+  }
+  return '<div class="reject-box"><div class="reject-label">&#128078; Not for me because&hellip;</div>'
+    +'<div class="reason-chips">'+chips+'</div>'
+    +'<div class="voice-status" id="reject-status-'+context+'-'+idx+'"></div>'+tellMore+'</div>';
+}
+function rejectContextData(context,idx){
+  if(context==='travel'){
+    var d=window._lastTravelResult&&window._lastTravelResult.outfits&&window._lastTravelResult.outfits[idx];
+    if(d)return{pieces:suggestedOutfitPieces(d.outfit),occasion:d.occasion||'Travel',weather:'',label:d.day||'Travel look'};
+  }
+  if(context==='plan'){
+    var ev=window._lastPlanResult&&window._lastPlanResult.outfits&&window._lastPlanResult.outfits[idx];
+    if(ev)return{pieces:suggestedOutfitPieces(ev.outfit),occasion:ev.occasion||'Plan Ahead',weather:'',label:ev.dayLabel||'Planned look'};
+  }
+  var opt=currentOptions[currentOptionIdx];
+  return{pieces:opt?suggestedOutfitPieces(opt):[],occasion:selectedOccasion||'Day',weather:selectedWeatherStyle||'',label:'Style Me look'};
+}
+async function saveRejectReason(context,idx,reason,btn){
+  var data=rejectContextData(context,idx);
+  if(btn){btn.disabled=true;btn.style.background='var(--burgundy)';btn.style.color='#fff';}
+  var st=document.getElementById(context==='style'?'reason-chip-status':'reject-status-'+context+'-'+idx);
+  try{
+    var res=await sb.from('style_feedback').insert({piece_name:'Look feedback',feedback:'dislike',
+      reason:'Thumbs down: '+reason+' | '+data.label+(data.pieces.length?' | Look: '+data.pieces.join(' | '):''),
+      occasion:data.occasion,weather:data.weather});
+    if(res.error)throw new Error(res.error.message||'Save failed');
+    if(st)st.textContent='Noted: '+reason.toLowerCase()+' — I will steer away from that.';
+  }catch(e){
+    if(st)st.textContent='Could not save that. Try again.';
+    if(btn){btn.disabled=false;btn.style.background='';btn.style.color='';}
+  }
+}
+async function saveRejectTellMore(context,idx){
+  var ta=document.getElementById(context+'-fb-text-'+idx);
+  var text=ta?ta.value.trim():'';if(!text)return;
+  var data=rejectContextData(context,idx);
+  var st=document.getElementById(context+'-fb-status-'+idx);
+  try{
+    var res=await sb.from('style_feedback').insert({piece_name:'Look feedback',feedback:'note',
+      reason:text+' | '+data.label+(data.pieces.length?' | Look: '+data.pieces.join(' | '):''),
+      occasion:data.occasion,weather:data.weather});
+    if(res.error)throw new Error(res.error.message||'Save failed');
+    if(ta)ta.value='';if(st)st.textContent='✓ Saved. I will learn from this.';
+  }catch(e){if(st)st.textContent='Could not save: '+(e.message||'try again');}
+}
+
+// Packing checklist + capsule (pure builders first, for tests)
+function packingNormName(name){return String(name||'').replace(/\[ID:[^\]]+\]\s*/g,'').trim().toLowerCase().replace(/\s+/g,' ');}
+function buildPackingChecklist(result){
+  var cats=[['top','Tops'],['bottom','Bottoms'],['shoes','Shoes'],['outerwear','Outerwear'],['accessories','Accessories']];
+  var seen={},items=[];
+  function add(cat,name,wardrobeId){
+    var clean=String(name||'').replace(/\[ID:[^\]]+\]\s*/g,'').trim();
+    if(!clean||/^(none|n\/a)$/i.test(clean))return;
+    var key=packingNormName(clean);
+    if(seen[key])return;seen[key]=1;
+    items.push({key:key,cat:cat,name:clean,wardrobeId:wardrobeId||null});
+  }
+  ((result&&result.outfits)||[]).forEach(function(day){
+    var o=day.outfit||{};
+    cats.forEach(function(c){var p=o[c[0]];if(p)add(c[1],p.name,p.wardrobeId);});
+    if(Array.isArray(o.pieces))o.pieces.forEach(function(p){add(p.category||'Pieces',p.name,p.wardrobeId);});
+  });
+  var pl=(result&&result.packingList)||{};
+  [['tops','Tops'],['bottoms','Bottoms'],['shoes','Shoes'],['outerwear','Outerwear'],['accessories','Accessories'],['extras','Extras']].forEach(function(c){
+    (pl[c[0]]||[]).forEach(function(name){add(c[1],name,null);});
+  });
+  return items;
+}
+function capsuleSummary(result){
+  var items=buildPackingChecklist(result);
+  var byCat={};items.forEach(function(i){byCat[i.cat]=(byCat[i.cat]||0)+1;});
+  var outfits=(result&&result.outfits)||[];
+  var evening=outfits.filter(function(d){return /evening|dinner|night/i.test((d.day||'')+' '+(d.occasion||''));}).length;
+  var gaps=[];
+  outfits.forEach(function(d){if(d.wardrobeGap&&gaps.indexOf(d.wardrobeGap)<0)gaps.push(d.wardrobeGap);});
+  if(outfits.length&&!byCat.Shoes)gaps.push('No shoes in the capsule yet.');
+  if(evening&&!byCat.Accessories)gaps.push('Evening looks have no accessories yet — jewellery or a belt would finish them.');
+  return{totalPieces:items.length,byCat:byCat,looks:outfits.length,eveningLooks:evening,dayLooks:outfits.length-evening,gaps:gaps.slice(0,6)};
+}
+var _packingTripKey='',_packingItems=[];
+function packingState(){
+  try{return JSON.parse(localStorage.getItem('wb_packingChecklist')||'{}');}catch(e){return{};}
+}
+function savePackingState(state){try{localStorage.setItem('wb_packingChecklist',JSON.stringify(state));}catch(e){}}
+function initPackingChecklist(result,destination,dateFrom,dateTo){
+  _packingItems=buildPackingChecklist(result);
+  _packingTripKey=[destination||'',dateFrom||'',dateTo||'',(result&&result.tripTitle)||''].join('|');
+  renderPackingChecklist();
+}
+function renderPackingChecklist(){
+  var el=document.getElementById('packing-checklist');if(!el)return;
+  var state=packingState();
+  var trip=state[_packingTripKey]||{checked:{},manual:[]};
+  var manual=(trip.manual||[]).map(function(name){return{key:'manual:'+packingNormName(name),cat:'Extras',name:name,manual:true};});
+  var all=_packingItems.concat(manual);
+  var done=all.filter(function(i){return trip.checked[i.key];}).length;
+  var cats=[];all.forEach(function(i){if(cats.indexOf(i.cat)<0)cats.push(i.cat);});
+  var html='<div class="section-label" style="margin:18px 0">Packing checklist</div><div class="packing-list-box">'
+    +'<div style="font-size:15px;color:var(--text-mid);font-style:italic">'+done+' of '+all.length+' packed</div>'
+    +'<div class="packing-progress"><div style="width:'+(all.length?Math.round(done/all.length*100):0)+'%"></div></div>';
+  cats.forEach(function(cat){
+    html+='<div style="margin-bottom:14px"><div class="packing-cat-label">'+escHtml(cat)+'</div>';
+    all.filter(function(i){return i.cat===cat;}).forEach(function(i){
+      html+='<label class="packing-check-item'+(trip.checked[i.key]?' done':'')+'"><input type="checkbox" '+(trip.checked[i.key]?'checked':'')
+        +' onchange="togglePackingItem(\''+i.key.replace(/'/g,"\\'")+'\',this.checked)"><span>'+escHtml(i.name)+'</span></label>';
+    });
+    html+='</div>';
+  });
+  html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'
+    +'<input id="packing-manual-input" placeholder="Add: sunscreen, charger..." style="flex:1;min-width:180px;padding:12px 16px;border:1px solid var(--border);border-radius:999px;background:#fff;font-family:inherit;font-size:15px">'
+    +'<button class="reason-chip" onclick="addPackingManual()">Add item</button>'
+    +'<button class="reason-chip" onclick="resetPackingChecklist()">Reset ticks</button></div></div>';
+  el.innerHTML=html;
+}
+function togglePackingItem(key,checked){
+  var state=packingState();var trip=state[_packingTripKey]||{checked:{},manual:[]};
+  if(checked)trip.checked[key]=1;else delete trip.checked[key];
+  state[_packingTripKey]=trip;savePackingState(state);renderPackingChecklist();
+}
+function addPackingManual(){
+  var inp=document.getElementById('packing-manual-input');var name=inp?inp.value.trim():'';if(!name)return;
+  var state=packingState();var trip=state[_packingTripKey]||{checked:{},manual:[]};
+  if(trip.manual.indexOf(name)<0)trip.manual.push(name);
+  state[_packingTripKey]=trip;savePackingState(state);renderPackingChecklist();
+}
+function resetPackingChecklist(){
+  var state=packingState();var trip=state[_packingTripKey]||{checked:{},manual:[]};
+  trip.checked={};state[_packingTripKey]=trip;savePackingState(state);renderPackingChecklist();
+}
+function renderCapsuleView(result,destination,weather){
+  var el=document.getElementById('capsule-view');if(!el)return;
+  var cap=capsuleSummary(result);
+  var warm=/miami|hot|warm/i.test((destination||'')+' '+((weather&&weather.weatherProfile)||''));
+  var chips=Object.keys(cap.byCat).map(function(c){return '<span class="stat-chip">'+escHtml(c)+': '+cap.byCat[c]+'</span>';}).join('');
+  el.innerHTML='<div class="feature-box" style="margin-top:18px"><div class="feature-title">'+(warm?'Miami capsule':'Trip capsule')+'</div>'
+    +'<div class="feature-sub">'+cap.totalPieces+' pieces make '+cap.looks+' looks ('+cap.dayLooks+' day, '+cap.eveningLooks+' evening). Built from your archive and mirror formulas.</div>'
+    +'<div class="stat-chips">'+chips+'</div>'
+    +(cap.gaps.length?'<div style="margin-top:14px"><div class="packing-cat-label">Finite gap list</div>'+cap.gaps.map(function(g){return '<div class="packing-item">'+escHtml(g)+'</div>';}).join('')+'</div>':'<div class="feature-sub" style="margin-top:12px">No gaps flagged — the capsule is complete.</div>')
+    +'</div>';
+}
+
+// Wear stats (pure computation first)
+var STAT_COLORS=['black','white','navy','burgundy','red','green','olive','blue','pink','brown','chocolate','beige','cream','grey','gray','orange','yellow','purple','leopard','floral','gold','silver'];
+function pieceNameOf(row){return String((row&&row.description)||'').split(' | ')[0].trim();}
+function pieceCategoryOf(row){
+  var parts=String((row&&row.description)||'').split('|').map(function(x){return x.trim();});
+  var cats=['Top','Bottom','Dress','Shoes','Outerwear','Accessory','Bag','Jewellery'];
+  for(var i=0;i<parts.length;i++)if(cats.indexOf(parts[i])>=0)return parts[i];
+  return 'Other';
+}
+function computeWearStats(rows,wore,todayStr){
+  var pieces=(rows||[]).filter(function(r){return String(r.photo_type||'').trim().toLowerCase()==='individual piece';});
+  var looks=(rows||[]).filter(function(r){return String(r.photo_type||'').trim().toLowerCase()!=='individual piece';});
+  var today=todayStr?new Date(todayStr+'T12:00:00'):new Date();
+  var stats=pieces.map(function(row){
+    var name=pieceNameOf(row);var needle=name.toLowerCase();
+    var count=0,last=null;
+    (wore||[]).forEach(function(w){
+      var hay=((w.pieces||[]).join(' | ')+' '+(w.description||'')+' '+(w.note||'')).toLowerCase();
+      if(needle&&hay.indexOf(needle)>=0){count++;if(w.date&&(!last||w.date>last))last=w.date;}
+    });
+    var daysSince=last?Math.round((today-new Date(last+'T12:00:00'))/86400000):null;
+    return{id:row.id,name:name,category:pieceCategoryOf(row),image_url:row.image_url||'',description:row.description||'',wears:count,lastWorn:last,daysSince:daysSince};
+  });
+  var wornStats=stats.filter(function(x){return x.wears>0;}).sort(function(a,b){return b.wears-a.wears;});
+  var neglected=stats.filter(function(x){return x.wears===0||x.daysSince>60;})
+    .sort(function(a,b){return (b.daysSince==null?9999:b.daysSince)-(a.daysSince==null?9999:a.daysSince);});
+  var byCat={},byColor={};
+  stats.forEach(function(x){
+    byCat[x.category]=(byCat[x.category]||0)+x.wears;
+    var desc=x.description.toLowerCase();
+    STAT_COLORS.forEach(function(c){if(desc.indexOf(c)>=0)byColor[c]=(byColor[c]||0)+x.wears;});
+  });
+  var loggedDays={};(wore||[]).forEach(function(w){if(w.date)loggedDays[w.date]=1;});
+  return{totalPieces:pieces.length,totalLooks:looks.length,loggedDays:Object.keys(loggedDays).length,
+    mostWorn:wornStats.slice(0,6),leastWorn:wornStats.slice(-6).reverse(),neglected:neglected.slice(0,8),
+    wearsByCategory:byCat,wearsByColor:byColor};
+}
+function wornCalendarEntries(){try{return JSON.parse(localStorage.getItem('wb_whatIWore')||'[]');}catch(e){return[];}}
+function statCardsHtml(list,badgeFn){
+  if(!list.length)return '<div class="feature-sub">Nothing here yet — log a few looks and this fills in.</div>';
+  return '<div class="stats-grid">'+list.map(function(x){
+    return '<div class="stat-card"><img id="statimg-'+x.id+'" src="'+escHtml(x.image_url||'')+'" alt="">'
+      +'<span class="stat-badge">'+escHtml(badgeFn(x))+'</span><div class="stat-name">'+escHtml(x.name||'Piece')+'</div></div>';
+  }).join('')+'</div>';
+}
+async function loadWearStats(){
+  var el=document.getElementById('wear-stats-content');if(!el)return;
+  el.innerHTML='<div class="loading-dot">Counting your wears...</div>';
+  try{
+    var resp=await sb.from('outfits').select('id,photo_type,description,occasion,weather,image_url').order('created_at',{ascending:false}).limit(300);
+    if(resp.error)throw new Error(resp.error.message||'Load failed');
+    var stats=computeWearStats(resp.data||[],wornCalendarEntries(),todayStrLocal());
+    var catChips=Object.keys(stats.wearsByCategory).filter(function(c){return stats.wearsByCategory[c]>0;})
+      .map(function(c){return '<span class="stat-chip">'+escHtml(c)+': '+stats.wearsByCategory[c]+' wears</span>';}).join('');
+    var colorChips=Object.keys(stats.wearsByColor).filter(function(c){return stats.wearsByColor[c]>0;})
+      .sort(function(a,b){return stats.wearsByColor[b]-stats.wearsByColor[a];}).slice(0,8)
+      .map(function(c){return '<span class="stat-chip">'+escHtml(c)+': '+stats.wearsByColor[c]+'</span>';}).join('');
+    el.innerHTML='<div class="stat-chips"><span class="stat-chip">'+stats.loggedDays+' days logged</span>'
+      +'<span class="stat-chip">'+stats.totalPieces+' pieces</span><span class="stat-chip">'+stats.totalLooks+' looks</span></div>'
+      +'<div class="section-label" style="margin:18px 0 10px">Most worn</div>'+statCardsHtml(stats.mostWorn,function(x){return x.wears+'× worn';})
+      +'<div class="section-label" style="margin:18px 0 10px">Neglected — rescue one?</div>'+statCardsHtml(stats.neglected,function(x){return x.lastWorn?x.daysSince+'d ago':'never logged';})
+      +'<div class="section-label" style="margin:18px 0 10px">Wears by category</div><div class="stat-chips">'+(catChips||'<span class="stat-chip">Log looks to see this</span>')+'</div>'
+      +'<div class="section-label" style="margin:18px 0 10px">Colours you reach for</div><div class="stat-chips">'+(colorChips||'<span class="stat-chip">Log looks to see this</span>')+'</div>'
+      +'<div class="feature-sub" style="margin-top:14px">Counts match calendar entries to piece names, so mirror-only looks count approximately. The more you log, the truer this gets.</div>';
+    var ids=stats.mostWorn.concat(stats.neglected).map(function(x){return x.id;});
+    for(var bi=0;bi<ids.length;bi+=20){
+      var ir=await imgRows(ids.slice(bi,bi+20));
+      if(ir.data)ir.data.forEach(function(row){var img=document.getElementById('statimg-'+row.id);if(img&&!img.src)img.src=row.image_data||row.image_url||'';});
+    }
+  }catch(e){el.innerHTML='<div class="feedback-msg error">Could not load stats: '+escHtml(e.message||e)+'</div>';}
+}
+
+// Visual archive filters
+var filterColor='All',filterSeason='All',filterNotWorn=false;
+var FILTER_COLORS=[['All',''],['black','#171414'],['white','#FFFFFF'],['navy','#1E2A4A'],['burgundy','#6B2D3E'],['red','#B4232A'],['green','#3F6B4F'],['blue','#4A6FA5'],['pink','#E8A7BF'],['brown','#6B4A2F'],['beige','#D9C7A7'],['grey','#8A8A8A']];
+function visualFilterState(){return{color:filterColor,season:filterSeason,notWorn:filterNotWorn};}
+function archiveItemMatchesVisualFilters(item,state,wore){
+  state=state||{color:'All',season:'All',notWorn:false};
+  var desc=String(item.description||'').toLowerCase();
+  if(state.color&&state.color!=='All'&&desc.indexOf(state.color.toLowerCase())<0)return false;
+  if(state.season&&state.season!=='All'){
+    var wx=String(item.weather||'').toLowerCase();
+    if(wx&&wx!=='all'&&wx.indexOf(state.season.toLowerCase())<0&&desc.indexOf(state.season.toLowerCase())<0)return false;
+  }
+  if(state.notWorn){
+    var name=pieceNameOf(item).toLowerCase();if(!name)return true;
+    var cutoff=new Date();cutoff.setDate(cutoff.getDate()-60);
+    var cutoffStr=cutoff.getFullYear()+'-'+('0'+(cutoff.getMonth()+1)).slice(-2)+'-'+('0'+cutoff.getDate()).slice(-2);
+    var recent=(wore||[]).some(function(w){
+      if(!w.date||w.date<cutoffStr)return false;
+      var hay=((w.pieces||[]).join(' | ')+' '+(w.description||'')+' '+(w.note||'')).toLowerCase();
+      return hay.indexOf(name)>=0;
+    });
+    if(recent)return false;
+  }
+  return true;
+}
+function renderVisualFilters(){
+  var el=document.getElementById('visual-filters');if(!el)return;
+  var dots=FILTER_COLORS.map(function(c){
+    if(c[0]==='All')return '<button class="filter-btn'+(filterColor==='All'?' active':'')+'" onclick="setVisualFilter(\'color\',\'All\')">All colours</button>';
+    return '<button class="color-dot'+(filterColor===c[0]?' active':'')+'" title="'+c[0]+'" aria-label="'+c[0]+'" style="background:'+c[1]+'" onclick="setVisualFilter(\'color\',\''+c[0]+'\')"></button>';
+  }).join('');
+  var seasons=['All','Warm','Mild','Cold/Rain','Winter'].map(function(x){
+    return '<button class="filter-btn'+(filterSeason===x?' active':'')+'" onclick="setVisualFilter(\'season\',\''+x+'\')">'+x+'</button>';
+  }).join('');
+  el.innerHTML=dots+seasons+'<button class="filter-btn'+(filterNotWorn?' active':'')+'" onclick="setVisualFilter(\'notWorn\',\'toggle\')">Not worn lately</button>';
+}
+function setVisualFilter(kind,val){
+  if(kind==='color')filterColor=val;
+  else if(kind==='season')filterSeason=val;
+  else if(kind==='notWorn')filterNotWorn=!filterNotWorn;
+  renderVisualFilters();loadGallery();
+}
+
+// Should I buy this?
+var _buyCheckPhoto=null;
+function handleBuyCheckPhoto(files){
+  if(!files||!files.length)return;
+  var reader=new FileReader();
+  reader.onload=function(e){
+    compressImage(e.target.result,800).then(function(compressed){
+      _buyCheckPhoto=compressed;
+      var img=document.getElementById('buy-check-preview');
+      if(img){img.src=compressed;img.style.display='block';}
+      var btn=document.getElementById('buy-check-btn');
+      if(btn){btn.disabled=false;btn.textContent='Check against my wardrobe';}
+    });
+  };
+  reader.readAsDataURL(files[0]);
+  document.getElementById('buy-check-file').value='';
+}
+function parseBuyCheckResponse(raw){
+  var text=String(raw||'').replace(/```json|```/g,'').trim();
+  var start=text.indexOf('{'),end=text.lastIndexOf('}');
+  if(start>=0&&end>start)text=text.slice(start,end+1);
+  var parsed=JSON.parse(text);
+  return{
+    item:parsed.item||'This piece',
+    verdict:parsed.verdict||'Think twice',
+    duplicates:Array.isArray(parsed.duplicates)?parsed.duplicates.slice(0,5):[],
+    outfits:Array.isArray(parsed.outfits)?parsed.outfits.slice(0,3):[],
+    gapOrRepeat:parsed.gap_or_repeat||parsed.gapOrRepeat||'',
+    colorGuidance:parsed.color_guidance||parsed.colorGuidance||'',
+    uncertainty:parsed.uncertainty||''
+  };
+}
+async function runBuyCheck(){
+  if(!_buyCheckPhoto)return;
+  var btn=document.getElementById('buy-check-btn'),el=document.getElementById('buy-check-result');
+  btn.disabled=true;btn.textContent='Checking your archive...';
+  try{
+    var resp=await sb.from('outfits').select('id,photo_type,description').eq('photo_type','Individual Piece').order('created_at',{ascending:false}).limit(160);
+    if(resp.error)throw new Error(resp.error.message||'Archive load failed');
+    var archive=(resp.data||[]).map(function(r){return '- '+String(r.description||'').slice(0,180);}).join('\n').slice(0,9000);
+    var system='You are Isabella\'s wardrobe sense-check. Compare the photographed candidate piece with her archive descriptions. '
+      +'Visible only, honest uncertainty, never invent archive pieces. Navy/blue flatters her and is preferred for future purchases; '
+      +'she owns and loves orange/hot pink/colourful pieces — never treat colour as a ban. Core-only: big incremental value or skip. '
+      +'No shopping links or price talk. Respond ONLY JSON: {"item":"short name","verdict":"Buy / Think twice / Skip + one-line reason",'
+      +'"duplicates":["owned similar pieces by name"],"outfits":["3 outfits using her actual pieces"],'
+      +'"gap_or_repeat":"real gap or repeat, why","color_guidance":"palette note","uncertainty":"what the photo cannot prove"}';
+    var b64=_buyCheckPhoto.split(',')[1];
+    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      model:'claude-sonnet-5-5',max_tokens:900,system:system,
+      messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},
+        {type:'text',text:'Candidate piece in the photo. Her archive pieces:\n'+archive}]}]})});
+    var data=await res.json();
+    if(data.error)throw new Error(data.error.message||data.error||'AI check failed');
+    var raw=(data.content||[]).map(function(i){return i.text||'';}).join('');
+    var check=parseBuyCheckResponse(raw);
+    el.innerHTML='<div class="buy-verdict">'+escHtml(check.verdict)+'</div>'
+      +'<div class="feature-sub">'+escHtml(check.item)+'</div>'
+      +'<div class="packing-cat-label" style="margin-top:14px">Duplicates you own</div>'
+      +(check.duplicates.length?check.duplicates.map(function(d){return '<div class="packing-item">'+escHtml(d)+'</div>';}).join(''):'<div class="packing-item">No close duplicate found.</div>')
+      +'<div class="packing-cat-label" style="margin-top:14px">Three outfits it would make</div>'
+      +check.outfits.map(function(o,i){return '<div class="packing-item">'+(i+1)+'. '+escHtml(o)+'</div>';}).join('')
+      +'<div class="packing-cat-label" style="margin-top:14px">Gap or repeat?</div><div class="packing-item">'+escHtml(check.gapOrRepeat)+'</div>'
+      +'<div class="packing-cat-label" style="margin-top:14px">Colour guidance</div><div class="packing-item">'+escHtml(check.colorGuidance)+'</div>'
+      +(check.uncertainty?'<div class="feature-sub" style="margin-top:12px">Honest limit: '+escHtml(check.uncertainty)+'</div>':'');
+  }catch(e){
+    el.innerHTML='<div class="feedback-msg error">Check failed: '+escHtml(e.message||e)+'. Try again.</div>';
+  }
+  btn.disabled=false;btn.textContent='Check again';
+}
+
 </script>
 
 <!-- EDIT MODAL -->

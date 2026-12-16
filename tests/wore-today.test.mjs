@@ -51,8 +51,8 @@ test('competitor-inspired: Today strip, repeat-awareness, reason chips', () => {
   assert.match(html, /REPEAT AWARENESS: do not repeat these outfits or their tops\/dresses/);
   assert.ok((html.match(/getWornTopsContext\(\)\+getRecentWornCalendarContext\(\)/g) || []).length >= 2,
     'Style Me + Plan prompts carry repeat-awareness');
-  for (const r of ['Too formal', 'Too casual', 'Colour', 'Fit', 'Weather', 'Repeat']) {
+  for (const r of ['Too formal', 'Too casual', 'Colour', 'Shape / silhouette', 'Material / fabric', 'Weather', 'Repeat']) {
     assert.match(html, new RegExp("saveThumbsDownReason\\('" + r + "'"));
   }
-  assert.match(html, /feedback:'dislike',\s*\n?\s*reason:'Thumbs down: '/);
+  assert.match(html, /feedback:'dislike',\s*\n?\s*reason:'Thumbs down: '\+reason/);
 });
