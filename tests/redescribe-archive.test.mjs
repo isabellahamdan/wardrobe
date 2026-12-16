@@ -99,11 +99,12 @@ test('batch runner: cancel and repeated-error stop', async () => {
   assert.match(redescribeSummaryText(cancelled, 0), /resume where it left off/);
 
   const stopped = await runRedescribeBatch(
-    [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }], {
+    Array.from({ length: 12 }, (_, i) => ({ id: 's' + i })), {
+      retryDelays: [0, 0], sleep: async () => {},
       processItem: async () => { throw new Error('rate limited'); },
     });
-  assert.equal(stopped.failed, 3, 'stops after 3 consecutive errors');
-  assert.equal(stopped.processed, 3);
+  assert.equal(stopped.failed, 10, 'stops after 10 consecutive errors, not 3');
+  assert.equal(stopped.processed, 10);
   assert.equal(stopped.stopReason, 'repeated-errors');
 });
 
@@ -171,4 +172,69 @@ test('regression wiring: strict analysis token budget, retry, decode error', () 
   assert.match(html, /parseAnalysisJsonText\(raw\)/);
   assert.match(html, /img\.onerror=function\(\)\{reject\(new Error\('Photo could not be decoded'\)\)/);
   assert.match(html, /normalizeStoredImageSrc\(img&&\(img\.image_data\|\|img\.image_url\)\)/);
+});
+
+test('resilience: transient Load failed retries with backoff then succeeds', async () => {
+  const { isTransientRedescribeError, isFatalRedescribeError } = ctx;
+  assert.equal(isTransientRedescribeError(new Error('Load failed')), true);
+  assert.equal(isTransientRedescribeError(new Error('Analysis request failed (Load failed/network): Load failed')), true);
+  assert.equal(isTransientRedescribeError(new Error('Analysis failed (503)')), true);
+  assert.equal(isFatalRedescribeError(new Error('Analysis failed (401) unauthorized')), true);
+  assert.equal(isTransientRedescribeError(new Error('Empty look analysis')), false);
+  let tries = 0; const sleeps = [];
+  const summary = await runRedescribeBatch([{ id: 'a' }, { id: 'b' }], {
+    retryDelays: [2000, 5000],
+    sleep: async (ms) => { sleeps.push(ms); },
+    processItem: async (row) => {
+      if (row.id === 'a' && ++tries < 3) throw new Error('Load failed');
+      return 'done';
+    },
+  });
+  assert.equal(summary.done, 2); assert.equal(summary.failed, 0);
+  assert.equal(summary.retries, 2);
+  assert.equal(sleeps.join(','), '2000,5000');
+});
+
+test('resilience: persistent failure is skipped, batch continues', async () => {
+  const seen = [];
+  const summary = await runRedescribeBatch(
+    [{ id: 'a' }, { id: 'bad' }, { id: 'c' }, { id: 'd' }], {
+      retryDelays: [0, 0], sleep: async () => {},
+      processItem: async (row) => {
+        seen.push(row.id);
+        if (row.id === 'bad') throw new Error('Load failed');
+        return 'done';
+      },
+    });
+  assert.equal(summary.done, 3); assert.equal(summary.failed, 1);
+  assert.equal(summary.stopped, false);
+  assert.equal(seen.filter(x => x === 'bad').length, 3, 'initial + 2 retries');
+  assert.match(redescribeSummaryText(summary, 0), /3 improved, 1 failed.*Last error: Load failed.*Continued past the failures/);
+});
+
+test('resilience: stops only after 10 consecutive or fatal error', async () => {
+  const rows = Array.from({ length: 15 }, (_, i) => ({ id: 'r' + i }));
+  const stopped = await runRedescribeBatch(rows, {
+    retryDelays: [0, 0], sleep: async () => {},
+    processItem: async () => { throw new Error('Load failed'); },
+  });
+  assert.equal(stopped.failed, 10); assert.equal(stopped.processed, 10);
+  assert.equal(stopped.stopReason, 'repeated-errors');
+
+  const fatal = await runRedescribeBatch([{ id: 'a' }, { id: 'b' }], {
+    retryDelays: [0, 0], sleep: async () => {},
+    processItem: async () => { throw new Error('Analysis failed (401) unauthorized'); },
+  });
+  assert.equal(fatal.failed, 1); assert.equal(fatal.stopReason, 'fatal-error');
+  assert.match(redescribeSummaryText(fatal, 0), /sign-in\/configuration/);
+});
+
+test('resilience wiring: timeouts, smaller payload, batch retry', () => {
+  assert.match(html, /REDESCRIBE_MAX_CONSECUTIVE_ERRORS = 10/);
+  assert.match(html, /REDESCRIBE_RETRY_DELAYS = \[2000,5000\]/);
+  assert.match(html, /fetchWithTimeout\(norm\.src,\{\},30000\)/);
+  assert.match(html, /compressImage\(norm\.src,640\)/);
+  assert.match(html, /fetchWithTimeout\('\/api\/chat'/);
+  assert.match(html, /withRedescribeRetry\(async function\(\)\{/);
+  assert.match(html, /Connection hiccup \(Load failed\) — retrying this photo/);
 });

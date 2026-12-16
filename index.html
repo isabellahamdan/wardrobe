@@ -3662,7 +3662,8 @@ function updateSaveBtn(){
 // so mirror-learning starts from accurate data. Descriptions are stored
 // behind each photo for AI learning only - the archive gallery stays visual.
 var REDESCRIBE_RICH_VERSION = 1;
-var REDESCRIBE_MAX_CONSECUTIVE_ERRORS = 3;
+var REDESCRIBE_MAX_CONSECUTIVE_ERRORS = 10;
+var REDESCRIBE_RETRY_DELAYS = [2000,5000];
 function redescribeIsPiece(row){return !!row&&String(row.photo_type||'').trim().toLowerCase()==='individual piece';}
 function parseDescriptionJson(desc){
   try{var p=JSON.parse(String(desc||''));return (p&&typeof p==='object')?p:null;}catch(e){return null;}
@@ -3763,12 +3764,40 @@ function redescribeErrorDetail(e){
   var m=String((e&&e.message)||e||'unknown error').replace(/\s+/g,' ').trim();
   return m.length>140?m.slice(0,137)+'...':m;
 }
-// Sequential runner: one photo at a time (cost/rate guard), a failure never
-// stops the batch, but repeated API errors stop it with a visible summary.
+// Safari surfaces network/CORS/timeout failures as "Load failed"; those are
+// transient and worth retrying. Auth/config errors will not heal by retrying.
+function isFatalRedescribeError(e){
+  var m=String((e&&e.message)||e||'').toLowerCase();
+  return /\b(401|403)\b|unauthorized|forbidden|not configured|api key|invalid api|authentication/.test(m);
+}
+function isTransientRedescribeError(e){
+  if(isFatalRedescribeError(e))return false;
+  var m=String((e&&e.message)||e||'').toLowerCase();
+  return /load failed|failed to fetch|network|timed out|timeout|aborted|aborterror|photo download|analysis request failed|\b(408|425|429|500|502|503|504|529)\b|rate limit|overloaded|temporarily|connection/.test(m);
+}
+async function withRedescribeRetry(fn,opts){
+  opts=opts||{};
+  var delays=opts.retryDelays||REDESCRIBE_RETRY_DELAYS;
+  var sleep=opts.sleep||function(ms){return new Promise(function(r){setTimeout(r,ms);});};
+  var attempt=0;
+  while(true){
+    try{return await fn(attempt);}
+    catch(e){
+      if(attempt>=delays.length||!isTransientRedescribeError(e))throw e;
+      if(opts.onRetry)opts.onRetry(e,attempt+1,delays[attempt]);
+      await sleep(delays[attempt]);
+      attempt++;
+    }
+  }
+}
+// Sequential runner: one photo at a time (cost/rate guard). Transient
+// failures retry with backoff; a photo that still fails is skipped and the
+// batch CONTINUES. Only 10 consecutive failures (or a fatal auth/config
+// error) stops it, with a visible summary; resume skips improved photos.
 async function runRedescribeBatch(candidates,opts){
   opts=opts||{};
   var summary={total:(candidates||[]).length,processed:0,done:0,failed:0,skippedNoImage:0,
-    stopped:false,stopReason:'',cancelled:false,lastError:''};
+    retries:0,stopped:false,stopReason:'',cancelled:false,lastError:''};
   var consecutive=0;
   for(var i=0;i<(candidates||[]).length;i++){
     if(opts.shouldCancel&&opts.shouldCancel()){summary.cancelled=true;summary.stopped=true;summary.stopReason='cancelled';break;}
@@ -3776,15 +3805,19 @@ async function runRedescribeBatch(candidates,opts){
     if(opts.shouldCancel&&opts.shouldCancel()){summary.cancelled=true;summary.stopped=true;summary.stopReason='cancelled';break;}
     var row=candidates[i];
     try{
-      var result=await opts.processItem(row);
+      var result=await withRedescribeRetry(function(){return opts.processItem(row);},
+        {retryDelays:opts.retryDelays,sleep:opts.sleep,
+         onRetry:function(e,n,ms){summary.retries++;summary.lastError=redescribeErrorDetail(e);
+           if(opts.onRetry)opts.onRetry(row,e,n,ms);}});
       if(result==='no-image'){summary.skippedNoImage++;}
       else{summary.done++;}
       consecutive=0;
     }catch(e){
       summary.failed++;consecutive++;summary.lastError=redescribeErrorDetail(e);
       if(opts.onError)opts.onError(row,e);
-      if(consecutive>=(opts.maxConsecutiveErrors||REDESCRIBE_MAX_CONSECUTIVE_ERRORS)){
-        summary.processed++;summary.stopped=true;summary.stopReason='repeated-errors';
+      if(isFatalRedescribeError(e)||consecutive>=(opts.maxConsecutiveErrors||REDESCRIBE_MAX_CONSECUTIVE_ERRORS)){
+        summary.processed++;summary.stopped=true;
+        summary.stopReason=isFatalRedescribeError(e)?'fatal-error':'repeated-errors';
         if(opts.onProgress)opts.onProgress(summary,row);
         break;
       }
@@ -3801,7 +3834,9 @@ function redescribeSummaryText(summary,skippedRich){
   if(skippedRich)parts.push(skippedRich+' already detailed');
   var text=parts.join(', ')+'.';
   if(summary.failed&&summary.lastError)text+=' Last error: '+summary.lastError+'.';
-  if(summary.stopReason==='repeated-errors')text+=' Stopped after repeated errors — check connection/API and tap Improve descriptions to resume.';
+  if(summary.stopReason==='repeated-errors')text+=' Stopped after many failures in a row — check connection/API and tap Improve descriptions to resume.';
+  else if(summary.stopReason==='fatal-error')text+=' Stopped: this looks like a sign-in/configuration problem, not a photo problem.';
+  else if(summary.failed&&summary.processed>=summary.total)text+=' Continued past the failures — tap Improve descriptions again to retry just those.';
   else if(summary.cancelled)text+=' Cancelled — tap Improve descriptions to resume where it left off.';
   else if(summary.processed>=summary.total)text+=' All caught up.';
   return text;
@@ -3833,23 +3868,36 @@ function toggleRedescribePause(){
   if(b)b.textContent=_redescribePaused?'Resume':'Pause';
 }
 function cancelRedescribe(){_redescribeCancelled=true;_redescribePaused=false;}
+async function fetchWithTimeout(url,options,timeoutMs){
+  options=options||{};
+  if(typeof AbortController==='undefined')return fetch(url,options);
+  var ctrl=new AbortController();
+  var timer=setTimeout(function(){ctrl.abort();},timeoutMs||30000);
+  try{
+    var opts=Object.assign({},options,{signal:ctrl.signal});
+    return await fetch(url,opts);
+  }catch(e){
+    if(e&&e.name==='AbortError')throw new Error('Request timed out (Load failed)');
+    throw e;
+  }finally{clearTimeout(timer);}
+}
 async function redescribeImageDataUrl(row){
   var ir=await imgRows([row.id]);
   if(ir.error)throw new Error('Photo lookup failed: '+(ir.error.message||ir.error));
   var img=ir.data&&ir.data[0];
   var norm=normalizeStoredImageSrc(img&&(img.image_data||img.image_url));
   if(!norm)return null;
-  if(norm.kind==='data-url')return compressImage(norm.src,800);
+  if(norm.kind==='data-url')return compressImage(norm.src,640);
   if(norm.kind!=='url')throw new Error('Stored photo format not recognised');
   var resp;
-  try{resp=await fetch(norm.src);}catch(fe){throw new Error('Photo download blocked (network/CORS)');}
+  try{resp=await fetchWithTimeout(norm.src,{},30000);}catch(fe){throw new Error('Photo download failed (Load failed/network): '+((fe&&fe.message)||fe));}
   if(!resp.ok)throw new Error('Photo download failed ('+resp.status+')');
   var blob=await resp.blob();
   if(blob.type&&blob.type.indexOf('image/')!==0)throw new Error('Stored photo is not an image ('+blob.type+')');
   var dataUrl=await new Promise(function(resolve,reject){
     var reader=new FileReader();reader.onload=function(){resolve(reader.result);};reader.onerror=reject;reader.readAsDataURL(blob);
   });
-  return compressImage(dataUrl,800);
+  return compressImage(dataUrl,640);
 }
 async function startRedescribe(){
   if(_redescribeRunning)return;
@@ -3874,6 +3922,9 @@ async function startRedescribe(){
     var summary=await runRedescribeBatch(sel.candidates,{
       shouldCancel:function(){return _redescribeCancelled;},
       waitIfPaused:async function(){while(_redescribePaused&&!_redescribeCancelled){setRedescribeUi('Paused — tap Resume to continue.',null);await new Promise(function(r){setTimeout(r,400);});}},
+      onRetry:function(row,e,n){
+        setRedescribeUi('Connection hiccup (Load failed) — retrying this photo ('+n+' of 2)...',null);
+      },
       onProgress:function(sum){
         setRedescribeUi('Improving descriptions behind the scenes: '+sum.processed+' of '+sum.total+' ('+sum.done+' done'+(sum.failed?', '+sum.failed+' failed':'')+')...',sum);
       },
@@ -3952,7 +4003,9 @@ async function analyzePhotoStrict(imageData,isPiece,pieceName,categoryTag){
   var lastErr=null;
   for(var attempt=0;attempt<2;attempt++){
     var compact=attempt>0;
-    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:compact?2200:1600,system:richAnalysisSystem(isPiece)+(compact?' Keep every description short so the JSON completes.':''),messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:userMsg}]}]})});
+    var res;
+    try{res=await fetchWithTimeout('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:compact?2200:1600,system:richAnalysisSystem(isPiece)+(compact?' Keep every description short so the JSON completes.':''),messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:userMsg}]}]})},60000);}
+    catch(fe){throw new Error('Analysis request failed (Load failed/network): '+((fe&&fe.message)||fe));}
     var data=await res.json().catch(function(){return null;});
     if(!res.ok||!data||data.error||!data.content)throw new Error((data&&(data.error&&data.error.message||data.error))||('Analysis failed ('+res.status+')'));
     var raw=data.content.map(function(i){return i.text||'';}).join('');
@@ -4406,8 +4459,14 @@ async function analyzeBatchItem(item,callback){
       +'MATERIAL RULES: linen/cotton/light = Warm. Medium fabrics = Warm+Mild. Wool/thick knit = Cold/Rain+Winter. Heavy coat = Winter.\n'
       +'OCCASION RULES: Trousers/blouses/blazers = Work+Day+Night Out. Jeans/casual = Day. Party dress = Night Out+Event. Accessories/Bags/Jewellery = skip occasions and weathers entirely, just categorize.\n'
       +'Always include color, material, AND silhouette/cut in the name (e.g. wide-leg, cropped, midi, fitted, oversized).';
-    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1200,system:sysPrompt,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Analyze this clothing item.'}]}]})});
-    var data=await res.json();
+    var data=await withRedescribeRetry(async function(){
+      var res;
+      try{res=await fetchWithTimeout('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1200,system:sysPrompt,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Analyze this clothing item.'}]}]})},60000);}
+      catch(fe){throw new Error('Analysis request failed (Load failed/network): '+((fe&&fe.message)||fe));}
+      var d=await res.json().catch(function(){return null;});
+      if(!res.ok||!d||d.error||!d.content)throw new Error((d&&(d.error&&d.error.message||d.error))||('Analysis failed ('+res.status+')'));
+      return d;
+    });
     var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
     var parsed=JSON.parse(raw);
     item.name=parsed.name||'';
