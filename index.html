@@ -408,6 +408,20 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .plan-event-date-label{color:var(--burgundy)}
 .plan-event-occasion{font-family:var(--serif);font-size:21px;font-weight:600}
 .worn-date-box{border:1px solid #EAD9DE;border-radius:var(--radius);background:#FBF4F6;padding:18px;margin-bottom:20px}
+.redescribe-box{border:1px solid #EAD9DE;border-radius:var(--radius);background:#FBF4F6;padding:16px 18px;margin-bottom:18px}
+.redescribe-title{font-family:'Cormorant Garamond',Georgia,serif;font-size:21px;font-weight:700;color:var(--ink)}
+.redescribe-sub{font-size:14px;color:var(--text-dim);font-style:italic;line-height:1.5;margin:4px 0 12px}
+.redescribe-bar{height:6px;border-radius:999px;background:#EAD9DE;overflow:hidden;display:none;margin:12px 0 8px}
+.redescribe-fill{height:100%;width:0;background:var(--burgundy);border-radius:999px;transition:width .3s}
+.redescribe-status{font-size:14px;color:var(--text-mid);font-style:italic;line-height:1.5;display:none}
+.redescribe-controls{display:none;gap:8px;margin-top:12px}
+.wore-today-btn{width:100%;padding:20px;border:none;border-radius:999px;background:var(--burgundy);color:#fff;font-size:13px;letter-spacing:.3em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;box-shadow:var(--shadow-sm);margin-bottom:8px}
+.wore-today-sub{text-align:center;font-size:14px;color:var(--text-dim);font-style:italic;margin-bottom:22px}
+.wore-today-panel{border:1px solid #EAD9DE;border-radius:var(--radius);background:#FBF4F6;padding:18px;margin-bottom:22px;display:none}
+.wore-today-panel img{width:100%;max-height:320px;object-fit:cover;object-position:top;border-radius:12px;display:none;margin-bottom:12px}
+.wore-today-row{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.wore-today-row input[type=date],.wore-today-row select{padding:12px;border:1px solid #EAD9DE;border-radius:999px;background:#fff;font-family:inherit;font-size:15px;color:var(--ink)}
+.redescribe-controls button{flex:1;padding:12px;border-radius:999px;border:1px solid var(--burgundy);background:#fff;color:var(--burgundy);font-size:11px;letter-spacing:.22em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer}
 .worn-date-input{flex:1;border:1px solid var(--border);border-radius:999px;padding:12px 16px;font-size:15px;background:#FFF;color:var(--text)}
 .worn-date-clear{border:1px solid var(--border);border-radius:999px;background:#FFF;color:var(--text-mid);padding:12px 16px;font-size:12px;font-weight:600;cursor:pointer}
 #plan-save-btn{background:var(--burgundy)!important;border-radius:999px!important}
@@ -461,6 +475,20 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
     <!-- STYLE ME TAB -->
     <div id="tab-stylist" style="animation:fadeUp 0.4s ease">
       <div id="stylist-mode-select">
+        <button class="wore-today-btn" id="wore-today-home-btn" onclick="openWoreToday()">&#128248; I wore this today</button>
+        <div class="wore-today-sub">Mirror photo &rarr; calendar + archive, whatever you wore</div>
+        <div class="wore-today-panel" id="wore-today-panel">
+          <input type="file" id="wore-today-file" accept="image/*" style="display:none" onchange="handleWoreTodayPhoto(this.files)">
+          <img id="wore-today-preview" alt="">
+          <button class="btn-ghost" id="wore-today-photo-btn" onclick="document.getElementById('wore-today-file').click()">Take / choose mirror photo</button>
+          <div class="wore-today-row" style="margin-top:14px">
+            <input type="date" id="wore-today-date">
+            <select id="wore-today-occasion"><option value="">Occasion (optional)</option><option>Day</option><option>Work</option><option>Night Out</option><option>Event</option></select>
+            <select id="wore-today-weather"><option value="">Weather (optional)</option><option>Warm</option><option>Mild</option><option>Cold/Rain</option><option>Winter</option></select>
+          </div>
+          <button class="btn-primary" id="wore-today-save-btn" onclick="saveWoreToday()" disabled>Add photo first</button>
+          <div class="redescribe-status" id="wore-today-status" style="margin-top:10px"></div>
+        </div>
         <div class="section-label" style="margin-bottom:20px">How do you want to start?</div>
         <div class="mode-grid">
           <button class="mode-btn" onclick="selectStyleMode('scratch',this)">
@@ -611,7 +639,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
         <div class="option-nav">
           <button class="option-pill active" id="opt1-btn" onclick="showOption(0)">Look 1</button>
           <button class="option-pill" id="opt2-btn" onclick="showOption(1)">Look 2</button>
-          <button onclick="markLookWorn()" id="wore-this-btn" style="padding:10px 16px;background:transparent;border:1px solid #4a7a5a;color:#4a7a5a;font-size:11px;letter-spacing:0.25em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;">&#10003; Wore this</button>
+          <input type="date" id="wear-look-date" style="padding:9px;border:1px solid #EAD9DE;border-radius:999px;background:#fff;font-family:inherit;font-size:14px">
+          <button onclick="markLookWorn()" id="wore-this-btn" style="padding:10px 16px;background:var(--burgundy);border:1px solid var(--burgundy);color:#fff;border-radius:999px;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;">&#10003; Wear this today</button>
         </div>
         <div id="wore-this-status" style="font-size:13px;color:#4a7a5a;font-style:italic;margin-bottom:8px;min-height:16px"></div>
         <div id="option-0"></div>
@@ -726,6 +755,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
         <button id="archive-search-clear" onclick="clearArchiveSearch()" style="display:none;background:none;border:none;font-size:18px;color:#999;cursor:pointer;padding:0 4px">&#10005;</button>
       </div>
       <div id="wardrobe-gallery">
+        <div class="redescribe-box" id="redescribe-box">
+          <div class="redescribe-title">Improve descriptions</div>
+          <div class="redescribe-sub">Behind the scenes only: the AI re-reads older photos and stores richer notes for styling accuracy. Your archive stays pictures — no text is added to the gallery.</div>
+          <button class="btn-primary" id="redescribe-btn" onclick="startRedescribe()">Improve descriptions</button>
+          <div class="redescribe-bar" id="redescribe-bar"><div class="redescribe-fill" id="redescribe-fill"></div></div>
+          <div class="redescribe-status" id="redescribe-status"></div>
+          <div class="redescribe-controls" id="redescribe-controls">
+            <button id="redescribe-pause-btn" onclick="toggleRedescribePause()">Pause</button>
+            <button id="redescribe-cancel-btn" onclick="cancelRedescribe()">Cancel</button>
+          </div>
+        </div>
         <div id="looks-filters" style="margin-bottom:16px">
           <div class="section-label" style="margin-bottom:8px">Occasion</div>
           <div class="filter-row">
@@ -2259,7 +2299,12 @@ function wornTopCounts(texts,defs,limit){
 }
 function buildWornStyleContext(rows){
   var texts=[],seen={};
-  (rows||[]).forEach(function(r){
+  var ordered=(rows||[]).slice().sort(function(a,b){
+    var ra=(typeof descriptionRichness==='function')?descriptionRichness(a):0;
+    var rb=(typeof descriptionRichness==='function')?descriptionRichness(b):0;
+    return rb-ra;
+  });
+  ordered.forEach(function(r){
     if(r&&r.photo_type==='Individual Piece')return;
     var t=wornLookText(r);
     if(!t||t.length<20)return;
@@ -3089,6 +3134,7 @@ function showResult(anchorPiece){
 }
 function showOption(idx){
   currentOptionIdx=idx;
+  var wd=document.getElementById('wear-look-date');if(wd&&!wd.value)wd.value=todayStrLocal();
   document.getElementById('option-0').style.display=idx===0?'block':'none';
   document.getElementById('option-1').style.display=idx===1?'block':'none';
   document.getElementById('opt1-btn').classList.toggle('active',idx===0);
@@ -3441,8 +3487,15 @@ function markLookWorn(){
     wornIds.forEach(function(w){if(!existing.find(function(e){return e.id===w.id;}))existing.push(w);});
     localStorage.setItem('wb_wornTops',JSON.stringify(existing.slice(-100)));
   }catch(e){}
-  var btn=document.getElementById('wore-this-btn');if(btn){btn.disabled=true;btn.style.opacity='0.5';}
-  var st=document.getElementById('wore-this-status');if(st)st.textContent='Saved! These tops won\'t repeat for 15 days.';
+  var dateInput=document.getElementById('wear-look-date');
+  var wearDate=(dateInput&&dateInput.value)||todayStrLocal();
+  var thumb=null;
+  var firstId=(opt.pieces||[]).map(function(p){return p.wardrobeId;}).filter(Boolean)[0];
+  var matched=firstId?(window._lastOutfits||[]).find(function(o){return o.id===firstId;}):null;
+  if(matched)thumb=matched.image_data||matched.image_url||null;
+  logSuggestedLookToCalendar(wearDate,selectedOccasion||'',opt.headline||'Suggested look worn',suggestedOutfitPieces(opt),opt.why||'',thumb,'suggested-look');
+  var btn=document.getElementById('wore-this-btn');if(btn){btn.disabled=true;btn.style.opacity='0.5';btn.textContent='✓ In calendar';}
+  var st=document.getElementById('wore-this-status');if(st)st.textContent='Saved to your calendar for '+wearDate+'. Add a mirror photo later with I wore this today and it attaches here.';
 }
 function getWornTopsContext(){
   try{
@@ -3521,6 +3574,222 @@ function updateSaveBtn(){
   var ready=tagsOk&&queue.length>0&&(!isPieces||selectedCategoryTag);
   btn.disabled=!ready;btn.textContent=ready?'Save '+queue.length+' '+(queue.length===1?(isPieces?'Piece':'Look'):(isPieces?'Pieces':'Looks')):'Select tags above';
 }
+
+// REDESCRIBE-START
+// Automated batch re-description (Isabella, 2026-12-16): older mirror/full-
+// outfit photos (and vague pieces) get rich behind-the-scenes descriptions
+// so mirror-learning starts from accurate data. Descriptions are stored
+// behind each photo for AI learning only - the archive gallery stays visual.
+var REDESCRIBE_RICH_VERSION = 1;
+var REDESCRIBE_MAX_CONSECUTIVE_ERRORS = 3;
+function redescribeIsPiece(row){return !!row&&String(row.photo_type||'').trim().toLowerCase()==='individual piece';}
+function parseDescriptionJson(desc){
+  try{var p=JSON.parse(String(desc||''));return (p&&typeof p==='object')?p:null;}catch(e){return null;}
+}
+function descriptionRichness(row){
+  var desc=String((row&&row.description)||'').trim();
+  if(!desc)return 0;
+  if(redescribeIsPiece(row)){
+    var parts=desc.split('|').map(function(x){return x.trim();}).filter(Boolean);
+    var score=0;
+    if(parts.length>=2)score+=1;
+    if(desc.length>=60)score+=1;
+    if(desc.length>=120)score+=2;
+    if(parts.length>=4&&parts[3].length>=50)score+=3;
+    if(/\b(black|white|burgundy|navy|red|green|olive|pink|blue|beige|brown|cream|floral|striped|leopard)\b/i.test(desc))score+=1;
+    if(/\b(knit|linen|cotton|silk|satin|leather|wool|denim|lace|chiffon|crepe)\b/i.test(desc))score+=1;
+    return score;
+  }
+  var parsed=parseDescriptionJson(desc);
+  if(!parsed)return desc.length>=140?4:(desc.length>=70?2:1);
+  var s2=0;
+  if(parsed.rich_v>=REDESCRIBE_RICH_VERSION)s2+=4;
+  if(parsed.description&&String(parsed.description).length>=40)s2+=2;
+  var pieces=(parsed.pieces||[]).filter(function(x){return x&&x.description&&String(x.description).length>=18&&x.description!=='only if visible';});
+  if(pieces.length>=2)s2+=3;else if(pieces.length===1)s2+=1;
+  if(parsed.colors&&parsed.colors.length>=2)s2+=1;
+  if(parsed.silhouette&&String(parsed.silhouette).length>=12)s2+=1;
+  if(parsed.formula&&String(parsed.formula).length>=10)s2+=1;
+  if(parsed.mood&&String(parsed.mood).length>=8)s2+=1;
+  if(parsed.style_notes&&String(parsed.style_notes).length>=20)s2+=1;
+  return s2;
+}
+function isRichDescription(row){
+  return redescribeIsPiece(row)?descriptionRichness(row)>=7:descriptionRichness(row)>=9;
+}
+function needsRedescription(row,doneIds){
+  if(!row||!row.id)return false;
+  if(doneIds&&doneIds.indexOf(String(row.id))>=0)return false;
+  return !isRichDescription(row);
+}
+function selectRedescribeCandidates(rows,doneIds){
+  var candidates=[],skippedRich=0,skippedDone=0;
+  (rows||[]).forEach(function(row){
+    if(!row||!row.id)return;
+    if(doneIds&&doneIds.indexOf(String(row.id))>=0){skippedDone++;return;}
+    if(isRichDescription(row)){skippedRich++;return;}
+    candidates.push(row);
+  });
+  // Mirror/full-outfit looks first: they teach combinations; pieces after.
+  candidates.sort(function(a,b){return (redescribeIsPiece(a)?1:0)-(redescribeIsPiece(b)?1:0);});
+  return {candidates:candidates,skippedRich:skippedRich,skippedDone:skippedDone,
+    looks:candidates.filter(function(r){return !redescribeIsPiece(r);}).length,
+    pieces:candidates.filter(function(r){return redescribeIsPiece(r);}).length};
+}
+function buildRedescribedDescription(row,parsed){
+  if(!parsed||typeof parsed!=='object')throw new Error('Empty analysis');
+  if(redescribeIsPiece(row)){
+    var old=String(row.description||'').split('|').map(function(x){return x.trim();});
+    var name=old[0]||parsed.name||'Piece';
+    var category=old[1]||parsed.category||'';
+    var material=parsed.material||old[2]||'';
+    var detail=[parsed.description||'',parsed.silhouette||'',parsed.style_notes||'']
+      .map(function(x){return String(x).trim();}).filter(Boolean).join('. ');
+    if(parsed.colors&&parsed.colors.length)detail+=(detail?'. ':'')+'Colors: '+parsed.colors.join(', ');
+    if(!detail)throw new Error('Empty piece analysis');
+    return [name,category,material,detail].filter(Boolean).join(' | ');
+  }
+  var pieces=(parsed.pieces||[]).filter(function(x){return x&&x.description&&String(x.description).trim().length>3&&x.description!=='only if visible';});
+  if(!parsed.description&&!pieces.length)throw new Error('Empty look analysis');
+  var out={description:String(parsed.description||''),pieces:pieces,
+    colors:parsed.colors||[],silhouette:String(parsed.silhouette||''),
+    formula:String(parsed.formula||''),mood:String(parsed.mood||''),
+    style_notes:String(parsed.style_notes||''),rich_v:REDESCRIBE_RICH_VERSION};
+  return JSON.stringify(out);
+}
+// Sequential runner: one photo at a time (cost/rate guard), a failure never
+// stops the batch, but repeated API errors stop it with a visible summary.
+async function runRedescribeBatch(candidates,opts){
+  opts=opts||{};
+  var summary={total:(candidates||[]).length,processed:0,done:0,failed:0,skippedNoImage:0,
+    stopped:false,stopReason:'',cancelled:false};
+  var consecutive=0;
+  for(var i=0;i<(candidates||[]).length;i++){
+    if(opts.shouldCancel&&opts.shouldCancel()){summary.cancelled=true;summary.stopped=true;summary.stopReason='cancelled';break;}
+    if(opts.waitIfPaused)await opts.waitIfPaused();
+    if(opts.shouldCancel&&opts.shouldCancel()){summary.cancelled=true;summary.stopped=true;summary.stopReason='cancelled';break;}
+    var row=candidates[i];
+    try{
+      var result=await opts.processItem(row);
+      if(result==='no-image'){summary.skippedNoImage++;}
+      else{summary.done++;}
+      consecutive=0;
+    }catch(e){
+      summary.failed++;consecutive++;
+      if(opts.onError)opts.onError(row,e);
+      if(consecutive>=(opts.maxConsecutiveErrors||REDESCRIBE_MAX_CONSECUTIVE_ERRORS)){
+        summary.processed++;summary.stopped=true;summary.stopReason='repeated-errors';
+        if(opts.onProgress)opts.onProgress(summary,row);
+        break;
+      }
+    }
+    summary.processed++;
+    if(opts.onProgress)opts.onProgress(summary,row);
+  }
+  return summary;
+}
+function redescribeSummaryText(summary,skippedRich){
+  var parts=[summary.done+' improved'];
+  if(summary.skippedNoImage)parts.push(summary.skippedNoImage+' skipped (no usable photo)');
+  if(summary.failed)parts.push(summary.failed+' failed (will retry next run)');
+  if(skippedRich)parts.push(skippedRich+' already detailed');
+  var text=parts.join(', ')+'.';
+  if(summary.stopReason==='repeated-errors')text+=' Stopped after repeated errors — check connection/API and tap Improve descriptions to resume.';
+  else if(summary.cancelled)text+=' Cancelled — tap Improve descriptions to resume where it left off.';
+  else if(summary.processed>=summary.total)text+=' All caught up.';
+  return text;
+}
+// REDESCRIBE-END
+
+var _redescribeRunning=false,_redescribePaused=false,_redescribeCancelled=false;
+function redescribeDoneIds(){
+  try{return JSON.parse(localStorage.getItem('wb_redescribedIds')||'[]');}catch(e){return [];}
+}
+function markRedescribed(id){
+  try{
+    var ids=redescribeDoneIds();
+    if(ids.indexOf(String(id))<0)ids.push(String(id));
+    localStorage.setItem('wb_redescribedIds',JSON.stringify(ids.slice(-1000)));
+  }catch(e){}
+}
+function setRedescribeUi(statusText,summary){
+  var status=document.getElementById('redescribe-status');
+  var bar=document.getElementById('redescribe-bar');
+  var fill=document.getElementById('redescribe-fill');
+  if(status){status.style.display=statusText?'block':'none';status.textContent=statusText||'';}
+  if(bar)bar.style.display=summary?'block':'none';
+  if(fill&&summary&&summary.total)fill.style.width=Math.round(100*summary.processed/summary.total)+'%';
+}
+function toggleRedescribePause(){
+  _redescribePaused=!_redescribePaused;
+  var b=document.getElementById('redescribe-pause-btn');
+  if(b)b.textContent=_redescribePaused?'Resume':'Pause';
+}
+function cancelRedescribe(){_redescribeCancelled=true;_redescribePaused=false;}
+async function redescribeImageDataUrl(row){
+  var ir=await imgRows([row.id]);
+  var img=ir.data&&ir.data[0];
+  var src=img&&(img.image_data||img.image_url);
+  if(!src)return null;
+  if(src.indexOf('data:')===0)return compressImage(src,800);
+  var resp=await fetch(src);
+  if(!resp.ok)throw new Error('Photo download failed ('+resp.status+')');
+  var blob=await resp.blob();
+  var dataUrl=await new Promise(function(resolve,reject){
+    var reader=new FileReader();reader.onload=function(){resolve(reader.result);};reader.onerror=reject;reader.readAsDataURL(blob);
+  });
+  return compressImage(dataUrl,800);
+}
+async function startRedescribe(){
+  if(_redescribeRunning)return;
+  var btn=document.getElementById('redescribe-btn');
+  var controls=document.getElementById('redescribe-controls');
+  btn.disabled=true;btn.textContent='Checking archive...';
+  try{
+    var resp=await sb.from('outfits').select('id,photo_type,description,occasion,weather,image_url').order('created_at',{ascending:false}).limit(1000);
+    if(resp.error)throw new Error(resp.error.message||'Archive load failed');
+    var sel=selectRedescribeCandidates(resp.data||[],redescribeDoneIds());
+    if(!sel.candidates.length){
+      setRedescribeUi('Nothing to improve — '+sel.skippedRich+' photos already have detailed behind-the-scenes descriptions.',null);
+      btn.disabled=false;btn.textContent='Improve descriptions';return;
+    }
+    var ok=confirm('Improve '+sel.candidates.length+' descriptions behind the scenes?\n\n'+sel.looks+' looks + '+sel.pieces+' pieces, one AI photo analysis each, done one at a time. '+sel.skippedRich+' already detailed will be skipped. You can pause or cancel and resume later. Your gallery stays pictures only.');
+    if(!ok){btn.disabled=false;btn.textContent='Improve descriptions';return;}
+    _redescribeRunning=true;_redescribePaused=false;_redescribeCancelled=false;
+    btn.textContent='Improving descriptions...';
+    if(controls)controls.style.display='flex';
+    var pauseBtn=document.getElementById('redescribe-pause-btn');if(pauseBtn)pauseBtn.textContent='Pause';
+    setRedescribeUi('Starting — 0 of '+sel.candidates.length+'...',{total:sel.candidates.length,processed:0});
+    var summary=await runRedescribeBatch(sel.candidates,{
+      shouldCancel:function(){return _redescribeCancelled;},
+      waitIfPaused:async function(){while(_redescribePaused&&!_redescribeCancelled){setRedescribeUi('Paused — tap Resume to continue.',null);await new Promise(function(r){setTimeout(r,400);});}},
+      onProgress:function(sum){
+        setRedescribeUi('Improving descriptions behind the scenes: '+sum.processed+' of '+sum.total+' ('+sum.done+' done'+(sum.failed?', '+sum.failed+' failed':'')+')...',sum);
+      },
+      processItem:async function(row){
+        var dataUrl=await redescribeImageDataUrl(row);
+        if(!dataUrl)return 'no-image';
+        var isPiece=redescribeIsPiece(row);
+        var oldParts=String(row.description||'').split('|').map(function(x){return x.trim();});
+        var parsed=await analyzePhotoStrict(dataUrl,isPiece,isPiece?oldParts[0]:null,isPiece?oldParts[1]:null);
+        var newDesc=buildRedescribedDescription(row,parsed);
+        var upd=await sb.from('outfits').update({description:newDesc}).eq('id',row.id);
+        if(upd.error)throw new Error(upd.error.message||'Description update failed');
+        markRedescribed(row.id);
+        return 'done';
+      }
+    });
+    setRedescribeUi(redescribeSummaryText(summary,sel.skippedRich),summary);
+    loadGallery();
+  }catch(e){
+    setRedescribeUi('Could not improve descriptions: '+(e.message||e)+' Tap Improve descriptions to try again.',null);
+  }finally{
+    _redescribeRunning=false;_redescribePaused=false;
+    if(controls)controls.style.display='none';
+    btn.disabled=false;btn.textContent='Improve descriptions';
+  }
+}
+
 // ===== STORAGE HELPERS (photos live in Supabase Storage, not in the database) =====
 function imgRows(ids){
   return sb.from('outfits').select('id,image_url').in('id',ids).then(function(r){
@@ -3556,16 +3825,28 @@ async function compressImage(dataUrl,maxWidth){
   if(!maxWidth)maxWidth=800;
   return new Promise(function(resolve){var img=new Image();img.onload=function(){var canvas=document.createElement('canvas');var scale=Math.min(1,maxWidth/img.width);canvas.width=img.width*scale;canvas.height=img.height*scale;canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/jpeg',0.65));};img.src=dataUrl;});
 }
+function richAnalysisSystem(isPiece){
+  return isPiece
+    ? 'Fashion analyst cataloguing one wardrobe piece so the app can style it accurately. Describe ONLY what is visible - never invent fabric, brand or details. Respond ONLY in JSON: {"name":"[Color] [Material if visible] [Silhouette/Cut] [Item Type]","description":"detailed: exact color/pattern, fabric look, cut, sleeve/neckline/length, fit, texture, embellishment","category":"Top/Bottom/Dress/Shoes/Outerwear/Accessory/Bag/Jewellery","material":"visible material or empty","colors":["every color, dominant first"],"silhouette":"fit, volume, length, waist/hem where relevant","style_notes":"what it pairs with, occasion/season it suits, statement or quiet"}'
+    : 'Fashion analyst cataloguing a mirror photo of an outfit Isabella actually wore, so the app can learn her real combinations. Describe ONLY what is visible - never invent pieces, fabrics or details. Respond ONLY in JSON: {"description":"overall look in one vivid sentence","pieces":[{"category":"Top","description":"exact color, fabric, cut, sleeve and fit"},{"category":"Bottom","description":"exact color, fabric, cut and length"},{"category":"Dress","description":"only if she wears a dress"},{"category":"Shoes","description":"exact type, color, heel"},{"category":"Outerwear","description":"only if visible"},{"category":"Accessories","description":"only if visible: belt, bag, jewellery"}],"colors":["every color worn, dominant first"],"silhouette":"proportions: volume, length, waist definition (tuck/belt/fitted)","formula":"the outfit formula in a few words, e.g. fitted knit + wide-leg trousers + loafers","mood":"polished/relaxed/evening/etc and occasion/season it suits","style_notes":"color pairing and styling details worth learning from"}';
+}
+async function analyzePhotoStrict(imageData,isPiece,pieceName,categoryTag){
+  var b64=imageData.startsWith('data:')?imageData.split(',')[1]:imageData;
+  var userMsg=isPiece?('Analyze this item.'+(pieceName?' Name: '+pieceName:'')+(categoryTag?' Category: '+categoryTag:'')):'Analyze this worn outfit photo piece by piece.';
+  var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:700,system:richAnalysisSystem(isPiece),messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:userMsg}]}]})});
+  var data=await res.json().catch(function(){return null;});
+  if(!res.ok||!data||data.error||!data.content)throw new Error((data&&(data.error&&data.error.message||data.error))||('Analysis failed ('+res.status+')'));
+  var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
+  var parsed=JSON.parse(raw);
+  if(!parsed||typeof parsed!=='object')throw new Error('Analysis returned no description');
+  return parsed;
+}
 async function analyzePhoto(imageData,isPiece,pieceName,categoryTag){
   try{
-    var b64=imageData.startsWith('data:')?imageData.split(',')[1]:imageData;
-    var system=isPiece?'Fashion analyst. Respond ONLY in JSON: {"description":"one vivid sentence: color, fabric, silhouette","category":"Top/Bottom/Dress/Shoes/Outerwear/Accessory/Bag/Jewellery","colors":["color1"]}':'Fashion analyst cataloguing a mirror photo of an outfit Isabella actually wore, so the app can learn her real combinations. Describe ONLY what is visible - never invent pieces, fabrics or details. Respond ONLY in JSON: {"description":"overall look in one vivid sentence","pieces":[{"category":"Top","description":"exact color, fabric, cut, sleeve and fit"},{"category":"Bottom","description":"exact color, fabric, cut and length"},{"category":"Dress","description":"only if she wears a dress"},{"category":"Shoes","description":"exact type, color, heel"},{"category":"Outerwear","description":"only if visible"},{"category":"Accessories","description":"only if visible: belt, bag, jewellery"}],"colors":["every color worn, dominant first"],"silhouette":"proportions: volume, length, waist definition (tuck/belt/fitted)","formula":"the outfit formula in a few words, e.g. fitted knit + wide-leg trousers + loafers","mood":"polished/relaxed/evening/etc and occasion it suits","style_notes":"color pairing and styling details worth learning from"}';
-    var userMsg=isPiece?('Analyze this item.'+(pieceName?' Name: '+pieceName:'')):'Analyze this worn outfit photo piece by piece.';
-    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:700,system:system,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:userMsg}]}]})});
-    var data=await res.json();var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
-    var parsed=JSON.parse(raw);
-    if(isPiece)return [pieceName,categoryTag||parsed.category||'',parsed.description].filter(Boolean).join(' | ');
-    else return JSON.stringify(parsed);
+    var parsed=await analyzePhotoStrict(imageData,isPiece,pieceName,categoryTag);
+    if(isPiece)return buildRedescribedDescription({photo_type:'Individual Piece',description:[pieceName||'',categoryTag||''].join(' | ')},parsed);
+    parsed.rich_v=REDESCRIBE_RICH_VERSION;
+    return JSON.stringify(parsed);
   }catch(e){
     try{var b64b=imageData.startsWith('data:')?imageData.split(',')[1]:imageData;var res2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:60,system:'Fashion analyst. Plain text only.',messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64b}},{type:'text',text:'Describe this outfit in 10 words.'}]}]})});var d2=await res2.json();return d2.content.map(function(i){return i.text||'';}).join('').trim();}catch(e2){return'';}
   }
@@ -3588,6 +3869,120 @@ function logWornToCalendar(date,occasion,description,imageData){
     return true;
   }catch(e){return false;}
 }
+
+function todayStrLocal(){
+  var t=new Date();
+  return t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
+}
+// Log a suggested look (Style Me / Travel / Plan) to the calendar without a
+// photo. Pieces + why are recorded so suggested-and-worn looks teach learning;
+// a mirror photo added later the same day attaches to this entry.
+function logSuggestedLookToCalendar(date,occasion,description,pieces,why,imageData,source){
+  if(!date)return false;
+  try{
+    var existing=JSON.parse(localStorage.getItem('wb_whatIWore')||'[]');
+    var entry={date:date,occasion:occasion||'',description:description||'Suggested look worn',
+      note:[pieces&&pieces.length?'Pieces: '+pieces.join(' | '):'',why?'Why: '+why:''].filter(Boolean).join('\n'),
+      pieces:pieces||[],why:why||'',imageData:imageData||null,savedAt:Date.now(),source:source||'suggested-look'};
+    existing.push(entry);
+    if(existing.length>200)existing=existing.slice(-200);
+    localStorage.setItem('wb_whatIWore',JSON.stringify(existing));
+    return true;
+  }catch(e){return false;}
+}
+function attachMirrorToSuggestedEntry(date,imageData,summary){
+  try{
+    var existing=JSON.parse(localStorage.getItem('wb_whatIWore')||'[]');
+    for(var i=existing.length-1;i>=0;i--){
+      var e=existing[i];
+      if(e.date===date&&e.source==='suggested-look'&&!e.imageData){
+        e.imageData=imageData||null;
+        e.note=((e.note||'')+(summary?'\nMirror photo: '+summary:'')).trim();
+        e.source='suggested-look+mirror';
+        localStorage.setItem('wb_whatIWore',JSON.stringify(existing));
+        return true;
+      }
+    }
+  }catch(e){}
+  return false;
+}
+var _woreTodayPhoto=null;
+function openWoreToday(){
+  var panel=document.getElementById('wore-today-panel');
+  var dateInput=document.getElementById('wore-today-date');
+  if(dateInput&&!dateInput.value)dateInput.value=todayStrLocal();
+  if(panel)panel.style.display=panel.style.display==='block'?'none':'block';
+}
+function handleWoreTodayPhoto(files){
+  if(!files||!files.length)return;
+  var reader=new FileReader();
+  reader.onload=function(e){
+    compressImage(e.target.result,800).then(function(compressed){
+      _woreTodayPhoto=compressed;
+      var img=document.getElementById('wore-today-preview');
+      if(img){img.src=compressed;img.style.display='block';}
+      var btn=document.getElementById('wore-today-save-btn');
+      if(btn){btn.disabled=false;btn.textContent='Save to calendar';}
+      var pb=document.getElementById('wore-today-photo-btn');
+      if(pb)pb.textContent='Choose a different photo';
+    });
+  };
+  reader.readAsDataURL(files[0]);
+  document.getElementById('wore-today-file').value='';
+}
+async function saveWoreToday(){
+  if(!_woreTodayPhoto)return;
+  var btn=document.getElementById('wore-today-save-btn');
+  var status=document.getElementById('wore-today-status');
+  var date=(document.getElementById('wore-today-date')||{}).value||todayStrLocal();
+  var occasion=(document.getElementById('wore-today-occasion')||{}).value||'';
+  var weather=(document.getElementById('wore-today-weather')||{}).value||'';
+  btn.disabled=true;btn.textContent='Analysing your look...';
+  try{
+    var analysed=await analyzePhoto(_woreTodayPhoto,false);
+    var summary=wornSummaryFromDescription(analysed);
+    var ins=await insertWithPhoto('outfits',{occasion:occasion||'Day',weather:weather||'All',photo_type:'Full Outfit',description:analysed},_woreTodayPhoto,'outfits');
+    if(ins.error)throw new Error(ins.error.message||'Archive save failed');
+    var thumb=null;try{thumb=await compressImage(_woreTodayPhoto,400);}catch(te){}
+    var attached=attachMirrorToSuggestedEntry(date,thumb,summary);
+    if(!attached)logWornToCalendar(date,occasion,summary,thumb);
+    if(status){status.style.display='block';status.textContent='Saved to your calendar for '+date+' and archived. The rich description stays behind the photo — your archive stays pictures.';}
+    btn.textContent='Saved ✓';
+    _woreTodayPhoto=null;
+    setTimeout(function(){
+      var panel=document.getElementById('wore-today-panel');if(panel)panel.style.display='none';
+      var img=document.getElementById('wore-today-preview');if(img)img.style.display='none';
+      btn.textContent='Add photo first';
+    },2500);
+  }catch(e){
+    if(status){status.style.display='block';status.textContent='Could not save: '+(e.message||e)+' Try again.';}
+    btn.disabled=false;btn.textContent='Save to calendar';
+  }
+}
+function suggestedOutfitPieces(outfit){
+  if(!outfit)return [];
+  if(Array.isArray(outfit.pieces))return outfit.pieces.filter(function(p){return p&&p.name;}).map(function(p){return (p.category?p.category+': ':'')+p.name;});
+  return ['top','bottom','shoes','outerwear','accessories'].map(function(k){
+    var p=outfit[k];return p&&p.name?k+': '+p.name:null;
+  }).filter(Boolean);
+}
+function promptWearDate(){
+  var d=prompt('Date worn (YYYY-MM-DD)',todayStrLocal());
+  if(d===null)return null;
+  d=d.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(d)?d:todayStrLocal();
+}
+function markPlanEventWorn(evIdx){
+  var result=window._lastPlanResult;
+  var ev=result&&result.outfits&&result.outfits[evIdx];
+  if(!ev)return;
+  var date=promptWearDate();if(!date)return;
+  var pieces=suggestedOutfitPieces(ev.outfit);
+  logSuggestedLookToCalendar(date,ev.occasion||'',ev.dayLabel||'Planned look worn',pieces,ev.why||'',null,'suggested-look');
+  var btn=document.getElementById('plan-worn-btn-'+evIdx);
+  if(btn){btn.textContent='✓ In calendar';btn.disabled=true;btn.style.opacity='0.6';}
+}
+
 async function saveToArchive(){
   var btn=document.getElementById('save-btn');btn.disabled=true;btn.textContent='Saving...';
   var isPieces=uploadArchiveType==='pieces';var pieceName=isPieces?(document.getElementById('piece-name-input').value.trim()||''):null;
@@ -3798,7 +4193,10 @@ async function analyzeBatchItem(item,callback){
       +'"category":"Top|Bottom|Dress|Shoes|Outerwear|Accessory|Bag|Jewellery",\n'
       +'"occasions":["Day","Work","Night Out","Event"] (pick all that apply),\n'
       +'"weathers":["Warm","Mild","Cold/Rain","Winter"] (pick all that apply based on material/weight),\n'
-      +'"material":"e.g. linen, cotton, wool, silk, leather, synthetic"\n'
+      +'"material":"e.g. linen, cotton, wool, silk, leather, synthetic",\n'
+      +'"description":"detailed behind-the-scenes note: exact color/pattern, fabric look, cut, sleeve/neckline/length, fit, texture, embellishment - only what is visible",\n'
+      +'"colors":["every color, dominant first"],\n'
+      +'"style_notes":"what it pairs with, statement or quiet"\n'
       +'}\n'
       +'MATERIAL RULES: linen/cotton/light = Warm. Medium fabrics = Warm+Mild. Wool/thick knit = Cold/Rain+Winter. Heavy coat = Winter.\n'
       +'OCCASION RULES: Trousers/blouses/blazers = Work+Day+Night Out. Jeans/casual = Day. Party dress = Night Out+Event. Accessories/Bags/Jewellery = skip occasions and weathers entirely, just categorize.\n'
@@ -3810,6 +4208,9 @@ async function analyzeBatchItem(item,callback){
     item.name=parsed.name||'';
     item.category=parsed.category||'';
     item.material=parsed.material||'';
+    item.description=parsed.description||'';
+    item.colors=parsed.colors||[];
+    item.styleNotes=parsed.style_notes||'';
     var isAcc=ACCESSORY_CATS.indexOf(item.category)>=0;
     item.occasions=isAcc?[]:(parsed.occasions||[]);
     item.weathers=isAcc?[]:(parsed.weathers||[]);
@@ -3839,8 +4240,9 @@ async function batchSaveAll(){
     try{
       var compressed=item._compressed||(await compressImage(item.img,700));
       var isAcc=ACCESSORY_CATS.indexOf(item.category)>=0;
-      var descParts=[item.name,item.category,item.material].filter(Boolean);
-      var desc=descParts.join(' | ');
+      var richDetail=[item.description||'',item.styleNotes||''].filter(Boolean).join('. ');
+      if(item.colors&&item.colors.length)richDetail+=(richDetail?'. ':'')+'Colors: '+item.colors.join(', ');
+      var desc=[item.name,item.category,item.material,richDetail].filter(Boolean).join(' | ');
       var insResult=await insertWithPhoto('outfits',{
         occasion:isAcc?'All':item.occasions.join(','),
         weather:isAcc?'All':item.weathers.join(','),
@@ -4120,7 +4522,7 @@ async function saveInspiration(){
     } else if(inspoType==='photo'){
       if(inspoQueue.length===0){btn.disabled=false;btn.textContent='Save Inspiration';return;}
       for(var qi=0;qi<inspoQueue.length;qi++){var item=inspoQueue[qi];var compressed=await compressImage(item.img,600);var aiSum='';
-        try{var b64=compressed.split(',')[1];var aiRes2=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:60,system:'Extract key style lesson in max 12 words.',messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Key style lesson?'}]}]})});var aiData2=await aiRes2.json();aiSum=aiData2.content.map(function(i){return i.text||'';}).join('').trim();}catch(e){}
+        try{var parsedInspo=await analyzePhotoStrict(compressed,false);var inspoPieces=(parsedInspo.pieces||[]).filter(function(x){return x&&x.description&&x.description!=='only if visible';}).map(function(x){return (x.category?x.category+': ':'')+x.description;}).join('; ');aiSum=[parsedInspo.description||'',inspoPieces,parsedInspo.colors&&parsedInspo.colors.length?'Colors: '+parsedInspo.colors.join(', '):'',parsedInspo.formula?'Formula: '+parsedInspo.formula:'',parsedInspo.silhouette?'Silhouette: '+parsedInspo.silhouette:'',parsedInspo.mood?'Mood: '+parsedInspo.mood:'',parsedInspo.style_notes||''].filter(Boolean).join('. ');}catch(e){}
         var insRes2=await insertWithPhoto('inspiration',{type:'photo',ai_summary:(aiSum||inspoTitle||'Photo')+(url?'\nSource: '+url:'')},compressed,'inspiration');if(insRes2.error)lastError=insRes2.error.message;else saved++;}
     } else {fb.textContent='Please select Photo or Tip/Note first.';fb.className='feedback-msg error';fb.style.display='block';btn.disabled=false;btn.textContent='Save Inspiration';return;}
   }catch(e){lastError=e.message||JSON.stringify(e);}
@@ -4623,7 +5025,7 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
     var dayIdx=0;
     window._travelOutfitContext={};
     result.outfits.forEach(function(day){
-      html+='<div class="travel-day-card"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+day.day+'</div><div class="travel-day-occasion">'+day.occasion+'</div></div><div style="display:flex;gap:6px;flex-shrink:0;padding-top:4px"><button id="worn-'+dayIdx+'" onclick="markTravelDayWorn('+dayIdx+',\''+day.day.replace(/'/g,'')+'\')" style="padding:7px 12px;border:1px solid #4a7a5a;background:#fff;color:#4a7a5a;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#10003; Wore it</button><button id="travel-redo-btn-'+dayIdx+'" onclick="regenerateTravelDay('+dayIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#8635; Redo</button></div></div>';
+      html+='<div class="travel-day-card"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+day.day+'</div><div class="travel-day-occasion">'+day.occasion+'</div></div><div style="display:flex;gap:6px;flex-shrink:0;padding-top:4px"><button id="worn-'+dayIdx+'" onclick="markTravelDayWorn('+dayIdx+',\''+day.day.replace(/'/g,'')+'\')" style="padding:7px 12px;border:1px solid #4a7a5a;background:#fff;color:#4a7a5a;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#10003; Wear this today</button><button id="travel-redo-btn-'+dayIdx+'" onclick="regenerateTravelDay('+dayIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">&#8635; Redo</button></div></div>';
       html+='<div id="travel-redo-status-'+dayIdx+'" style="display:none;margin:8px 0;padding:10px 14px;font-size:14px;font-style:italic"></div>';
       var o=day.outfit||{};
       // Build full outfit summary for this day
@@ -4698,7 +5100,10 @@ function renderTravelResult(result,destination,dateFrom,dateTo,tripDays,weather)
 function markTravelDayWorn(dayIdx,dayLabel){
   var btn=document.getElementById('worn-'+dayIdx);
   if(!btn)return;
-  btn.textContent='\u2713 Worn';btn.style.background='#4a7a5a';btn.style.color='#fff';btn.disabled=true;
+  var wearDate=promptWearDate();if(!wearDate)return;
+  var travelDay=window._lastTravelResult&&window._lastTravelResult.outfits&&window._lastTravelResult.outfits[dayIdx];
+  if(travelDay)logSuggestedLookToCalendar(wearDate,travelDay.occasion||'',dayLabel||travelDay.day||'Travel look worn',suggestedOutfitPieces(travelDay.outfit),travelDay.why||'',null,'suggested-look');
+  btn.textContent='\u2713 In calendar';btn.style.background='#4a7a5a';btn.style.color='#fff';btn.disabled=true;
   var ctx=window._travelOutfitContext||{};
   var topSlots=['top','outerwear'];
   var wornIds=[];
@@ -5102,7 +5507,7 @@ function renderPlanResult(result){
     result.events.forEach(function(ev,evIdx){
       var planEv=window._lastPlanEvents[ev.eventIndex!==undefined?ev.eventIndex:evIdx]||window._lastPlanEvents[evIdx]||{};
       html+='<div class="travel-day-card">';
-      html+='<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+ev.dayLabel+'</div><div class="travel-day-occasion">'+ev.occasion+'</div></div><button id="plan-redo-btn-'+evIdx+'" onclick="regeneratePlanEvent('+evIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0">&#8635; Redo</button></div>';
+      html+='<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px"><div><div class="travel-day-label">'+ev.dayLabel+'</div><div class="travel-day-occasion">'+ev.occasion+'</div></div><button id="plan-worn-btn-'+evIdx+'" onclick="markPlanEventWorn('+evIdx+')" style="padding:7px 12px;border:1px solid var(--burgundy);background:var(--burgundy);color:#fff;border-radius:999px;font-size:11px;letter-spacing:0.15em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0;margin-right:6px">&#10003; Wear this today</button><button id="plan-redo-btn-'+evIdx+'" onclick="regeneratePlanEvent('+evIdx+')" style="padding:7px 12px;border:1px solid #e0e0e0;background:#fff;color:#888;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap;flex-shrink:0">&#8635; Redo</button></div>';
       html+='<div id="plan-redo-status-'+evIdx+'" style="display:none;margin:8px 0;padding:10px 14px;font-size:14px;font-style:italic"></div>';
       var o=ev.outfit||{};
       // Build full outfit summary for feedback context
