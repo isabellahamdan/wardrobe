@@ -40,3 +40,19 @@ test('suggested look Wear this today: Style Me, Travel, Plan log to calendar', (
   assert.match(html, /function attachMirrorToSuggestedEntry/);
   assert.match(html, /suggested-look\+mirror/);
 });
+
+test('competitor-inspired: Today strip, repeat-awareness, reason chips', () => {
+  assert.match(html, /id="today-strip"/);
+  assert.match(html, /function renderTodayStrip\(\)/);
+  assert.match(html, /wb_todayWeather/);
+  assert.match(html, /logged this week/);
+  assert.doesNotMatch(html, /streak/i);
+  assert.match(html, /function getRecentWornCalendarContext\(\)/);
+  assert.match(html, /REPEAT AWARENESS: do not repeat these outfits or their tops\/dresses/);
+  assert.ok((html.match(/getWornTopsContext\(\)\+getRecentWornCalendarContext\(\)/g) || []).length >= 2,
+    'Style Me + Plan prompts carry repeat-awareness');
+  for (const r of ['Too formal', 'Too casual', 'Colour', 'Fit', 'Weather', 'Repeat']) {
+    assert.match(html, new RegExp("saveThumbsDownReason\\('" + r + "'"));
+  }
+  assert.match(html, /feedback:'dislike',\s*\n?\s*reason:'Thumbs down: '/);
+});

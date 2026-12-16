@@ -415,6 +415,19 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .redescribe-fill{height:100%;width:0;background:var(--burgundy);border-radius:999px;transition:width .3s}
 .redescribe-status{font-size:14px;color:var(--text-mid);font-style:italic;line-height:1.5;display:none}
 .redescribe-controls{display:none;gap:8px;margin-top:12px}
+.today-strip{border:1px solid #EAD9DE;border-radius:var(--radius);background:#fff;padding:14px 16px;margin-bottom:16px}
+.today-strip-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.today-strip-title{font-family:'Cormorant Garamond',Georgia,serif;font-size:21px;font-weight:700;color:var(--ink)}
+.today-weather-chip{border:1px solid #EAD9DE;background:#FBF4F6;color:var(--burgundy);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer}
+.today-week{display:flex;gap:6px}
+.today-day{flex:1;text-align:center;padding:8px 0;border-radius:12px;background:#FBF4F6;color:var(--text-dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+.today-day .today-num{display:block;font-size:16px;color:var(--ink);margin-top:2px}
+.today-day.is-today{background:var(--burgundy);color:#fff}.today-day.is-today .today-num{color:#fff}
+.today-dot{display:block;width:6px;height:6px;border-radius:50%;background:var(--burgundy);margin:5px auto 0}
+.today-day.is-today .today-dot{background:#fff}
+.today-strip-note{font-size:13px;color:var(--text-dim);font-style:italic;margin-top:10px}
+.reason-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.reason-chip{border:1px solid #EAD9DE;background:#fff;color:var(--burgundy);border-radius:999px;padding:8px 13px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer}
 .wore-today-btn{width:100%;padding:20px;border:none;border-radius:999px;background:var(--burgundy);color:#fff;font-size:13px;letter-spacing:.3em;text-transform:uppercase;font-weight:700;font-family:inherit;cursor:pointer;box-shadow:var(--shadow-sm);margin-bottom:8px}
 .wore-today-sub{text-align:center;font-size:14px;color:var(--text-dim);font-style:italic;margin-bottom:22px}
 .wore-today-panel{border:1px solid #EAD9DE;border-radius:var(--radius);background:#FBF4F6;padding:18px;margin-bottom:22px;display:none}
@@ -475,6 +488,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
     <!-- STYLE ME TAB -->
     <div id="tab-stylist" style="animation:fadeUp 0.4s ease">
       <div id="stylist-mode-select">
+        <div class="today-strip" id="today-strip"></div>
         <button class="wore-today-btn" id="wore-today-home-btn" onclick="openWoreToday()">&#128248; I wore this today</button>
         <div class="wore-today-sub">Mirror photo &rarr; calendar + archive, whatever you wore</div>
         <div class="wore-today-panel" id="wore-today-panel">
@@ -648,6 +662,16 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
         <div class="voice-feedback-box" style="margin-top:24px">
           <div class="voice-feedback-title">Feedback on this look</div>
           <div class="voice-feedback-desc">Speak or type &mdash; what worked, what didn&rsquo;t. The more detail, the smarter I get.</div>
+          <div style="font-size:12px;letter-spacing:.2em;text-transform:uppercase;font-weight:700;color:var(--text-dim);margin-top:12px">&#128078; Not for me because&hellip;</div>
+          <div class="reason-chips" id="reason-chips">
+            <button class="reason-chip" onclick="saveThumbsDownReason('Too formal',this)">Too formal</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Too casual',this)">Too casual</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Colour',this)">Colour</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Fit',this)">Fit</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Weather',this)">Weather</button>
+            <button class="reason-chip" onclick="saveThumbsDownReason('Repeat',this)">Repeat</button>
+          </div>
+          <div class="voice-status" id="reason-chip-status"></div>
           <div class="voice-feedback-row">
             <textarea class="voice-feedback-textarea" id="stylist-feedback-text" rows="3" placeholder="e.g. Love the shoes but the shirt is too casual for tonight..."></textarea>
             <button class="mic-btn-voice" id="mic-stylist-fb" onclick="toggleMicForFeedback('stylist-feedback-text','mic-stylist-fb','stylist-fb-status')">&#127897;</button>
@@ -1198,7 +1222,7 @@ function killAllMics(){
 }
 
 // ── TABS ──────────────────────────────────────────────────
-function switchTab(tab,btn){
+function switchTab(tab,btn){if(tab==='stylist')renderTodayStrip();
   document.querySelectorAll('.tab').forEach(function(t){t.classList.remove('active');});
   btn.classList.add('active');
   ['stylist','wardrobe','inspiration','travel','calendar'].forEach(function(t){
@@ -1901,6 +1925,8 @@ async function autoDetectWeather(){
     var weather=isRaining?'Cold/Rain':maxTemp>=24?'Warm':maxTemp>=14?'Mild':maxTemp>=2?'Cold/Rain':'Winter';
     document.querySelectorAll('.weather-btn').forEach(function(b){if(b.textContent.trim()===weather)selectWeatherStyle(b,weather);});
     if(statusEl)statusEl.textContent='Today: '+(isRaining?'rain expected':'up to '+Math.round(maxTemp)+'\u00B0C')+' - selected '+weather;
+    try{localStorage.setItem('wb_todayWeather',JSON.stringify({date:todayStrLocal(),label:(isRaining?'Rain expected':'Up to '+Math.round(maxTemp)+'\u00B0C'),weather:weather}));}catch(e){}
+    renderTodayStrip();
     if(btnEl){btnEl.textContent='\u21B3 Auto-detect';btnEl.disabled=false;}
   }catch(e){
     if(statusEl)statusEl.textContent='Location unavailable. Select manually.';
@@ -3049,7 +3075,7 @@ async function _doCompose(extra,anchorPiece){
   var outerwearSchema=isColdWx?',{"category":"Outerwear","name":"vivid description","wardrobeId":"'+(outerwearCount?'COPY EXACT WARDROBE_ID FROM AVAILABLE OUTERWEAR LIST':'null - not in archive yet')+'"}':'';
   // Check recently used for variety
   var recentCtx=getRecentlyUsedContext();
-  var wornCtx=getWornTopsContext();
+  var wornCtx=getWornTopsContext()+getRecentWornCalendarContext();
   var rule3=anchorPiece?'3) TWO GENUINELY DIFFERENT looks built around the SAME anchor piece — the anchor is the ONLY piece that may repeat; top (color AND type), layer/outerwear, shoes, formula and mood must all differ.':'3) TWO GENUINELY DIFFERENT looks — no piece repeats; different top (color AND type), different bottom, different layer, different shoes, different vibe.';
   var prompt='Style Isabella for: '+selectedOccasion+' / '+selectedWeatherStyle+' weather.\n'+(extra?'HER NOTES: '+extra:'')+'\n\n'+archiveInstruction+anchorContext+'\n\nINDIVIDUAL PIECES ('+pieces.length+'):\n'+(piecesList||'None yet')+'\n\nFULL LOOKS ('+looks.length+'):\n'+(looksList||'None yet')+bottomsSection+'\n\n'+STYLE_PROFILE_BLOCK+inspoContext+inspoOutfitContext+wornStyleContext+fbContext+recentCtx+wornCtx+outerwearSection+weatherRulesBlock+'\n\nRULES:\n0) THINK FIRST. Before choosing pieces, fill the "thinking" field: (a) what the weather requires (layers, footwear, fabric), (b) which STYLE RULES & TIPS apply, (c) which PAST FEEDBACK applies, (d) which saved inspiration outfit (INSPO-n) matches pieces she owns and will anchor each look, (e) which worn-look pattern (WORN-n) she actually chooses for this occasion and how each look follows it without copying it. Then build the looks from that thinking.\n1) Tips are law.\n2) Mine full looks for pieces. Mix pieces from different looks freely.\n'+rule3+'\n4) Omit empty slots.\n5) Archive first. WARDROBE_IDs required for tops and bottoms.\n6) DO NOT suggest any top from the recently used list above.\n7) COMPATIBILITY (non-negotiable): a Dress is a complete outfit. NEVER combine a Dress with a Top or Bottom, and never layer a blouse, shirt or top under or over a dress, unless HER NOTES explicitly ask for that layering or the dress is explicitly a pinafore/jumper dress designed for layering. If the anchor piece is a dress, both looks are dress looks with no Top/Bottom; if the anchor is a top, do not add a dress.\n8) ONE STATEMENT AT A TIME: if one piece is printed, embellished, lace, stone/sequin or studded, every other piece is quiet and solid. Never combine competing patterns (for example floral dress + striped top, check + stripes). No lace + floral + studs pile-ups.\n9) PHYSICAL PLAUSIBILITY + ARCHIVE TRUTH: for her archived pieces, base the name, note and styling ONLY on the archive description; never invent construction details. Only claim sleeve, cuff or neckline effects that match the garment as described. A short-sleeved top has no cuffs at the wrists. Do not invent construction details, and do not describe layering that cannot physically be worn.\n10) Dress looks are welcome, but in Cold/Rain/Winter warmth comes from Outerwear/cardigan OVER the dress, tights, and closed-toe closed-heel shoes or boots - not a top underneath.\n11) WEATHER RULES above are non-negotiable, including footwear. Archived pieces must be described only as the archive describes them - never invent construction details (sleeves, cuffs, neckline, fabric) for her own clothes. A not-in-archive piece is allowed only when the archive has no suitable option, with wardrobeId null and a note saying it is not in the archive.\n12) PAST FEEDBACK is a standing instruction: never repeat what she criticised (for example a belt that did not match).\n'+INSPIRATION_MATCH_RULE+'\n'+LOOK_DIVERSITY_RULE+'\n'+WORN_LEARNING_RULE+'\n\nRespond ONLY in JSON:\n{"thinking":{"weather":"what the weather requires","layers":"layering plan","tipsUsed":["tips applied"],"feedbackUsed":["past feedback applied"],"inspiration":"which icon or inspiration used"},"options":[{"headline":"3-4 word poetic title","colorStory":"one sentence","pieces":[{"category":"Top","name":"vivid description","note":"optional","wardrobeId":"WARDROBE_ID or null"},{"category":"Bottom","name":"vivid description",'+bottomIdSchema+'}'+outerwearSchema+'],"stylistNote":"one tip","why":"one sentence: Based on your saved inspiration INSPO-n (when an inspiration anchors the look) or In the spirit of your worn look WORN-n (when a worn pattern anchors it), plus the weather decision and one tip or past feedback applied","lip":"lip color","edge":"one elevating detail","wardrobeGap":"missing piece she does not own, or empty string"},{"headline":"...","colorStory":"...","pieces":[...],"stylistNote":"...","why":"...","lip":"...","edge":"...","wardrobeGap":""}]}';
   try{
@@ -3454,7 +3480,7 @@ async function sendChat(){
   renderChat();
 }
 
-function resetStylist(){
+function resetStylist(){renderTodayStrip();
   selectedOccasion=null;selectedWeatherStyle=null;currentOptions=[];chatHistory=[];selectedPieceId=null;selectedPieceData=null;archiveOnlyState=true;voiceModeTranscript='';voiceInterpretation=null;
   killAllMics();
   ['voice-review-state','travel-voice-review','plan-voice-review'].forEach(function(id){var r=document.getElementById(id);if(r)r.style.display='none';});
@@ -3870,6 +3896,57 @@ function logWornToCalendar(date,occasion,description,imageData){
   }catch(e){return false;}
 }
 
+
+function renderTodayStrip(){
+  var el=document.getElementById('today-strip');if(!el)return;
+  var wore=[];try{wore=JSON.parse(localStorage.getItem('wb_whatIWore')||'[]');}catch(e){}
+  var woreDates={};wore.forEach(function(w){if(w.date)woreDates[w.date]=1;});
+  var now=new Date();var monday=new Date(now);var dow=(now.getDay()+6)%7;monday.setDate(now.getDate()-dow);
+  var names=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];var cells='';var logged=0;
+  for(var i=0;i<7;i++){
+    var d=new Date(monday);d.setDate(monday.getDate()+i);
+    var ds=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
+    var has=!!woreDates[ds];if(has)logged++;
+    cells+='<div class="today-day'+(ds===todayStrLocal()?' is-today':'')+'">'+names[i]+'<span class="today-num">'+d.getDate()+'</span>'+(has?'<span class="today-dot"></span>':'<span class="today-dot" style="background:transparent"></span>')+'</div>';
+  }
+  var wxLabel='Weather';
+  try{var wx=JSON.parse(localStorage.getItem('wb_todayWeather')||'null');if(wx&&wx.date===todayStrLocal())wxLabel=wx.label;}catch(e){}
+  el.innerHTML='<div class="today-strip-top"><div class="today-strip-title">Today</div><button class="today-weather-chip" onclick="autoDetectWeather()">'+wxLabel+'</button></div>'
+    +'<div class="today-week">'+cells+'</div>'
+    +'<div class="today-strip-note">'+(logged?logged+' look'+(logged===1?'':'s')+' logged this week — your mirror learning thanks you.':'Log today\'s look below and your stylist learns what you actually wear.')+'</div>';
+}
+function getRecentWornCalendarContext(){
+  try{
+    var wore=JSON.parse(localStorage.getItem('wb_whatIWore')||'[]');
+    var today=todayStrLocal();
+    var cutoff=new Date();cutoff.setDate(cutoff.getDate()-3);
+    var cutoffStr=cutoff.getFullYear()+'-'+('0'+(cutoff.getMonth()+1)).slice(-2)+'-'+('0'+cutoff.getDate()).slice(-2);
+    var recent=wore.filter(function(w){return w.date&&w.date>=cutoffStr&&w.date<today;}).slice(-4);
+    if(!recent.length)return '';
+    var lines=recent.map(function(w){
+      var bits=[w.date+': '+(w.description||'outfit')];
+      if(w.pieces&&w.pieces.length)bits.push(w.pieces.join(' | '));
+      return '- '+bits.join(' — ');
+    });
+    return '\n\nRECENTLY WORN (calendar, last 3 days) - REPEAT AWARENESS: do not repeat these outfits or their tops/dresses today; rotate tops and formulas. Bottoms/shoes may repeat if they are capsule pieces:\n'+lines.join('\n');
+  }catch(e){return '';}
+}
+async function saveThumbsDownReason(reason,btn){
+  var opt=currentOptions[currentOptionIdx];
+  var pieces=opt?suggestedOutfitPieces(opt):[];
+  if(btn){btn.disabled=true;btn.style.background='var(--burgundy)';btn.style.color='#fff';}
+  var st=document.getElementById('reason-chip-status');
+  try{
+    var res=await sb.from('style_feedback').insert({piece_name:'Look feedback',feedback:'dislike',
+      reason:'Thumbs down: '+reason+(pieces.length?' | Look: '+pieces.join(' | '):''),
+      occasion:selectedOccasion||'Day',weather:selectedWeatherStyle||''});
+    if(res.error)throw new Error(res.error.message||'Save failed');
+    if(st)st.textContent='Noted: '+reason.toLowerCase()+' — I will steer away from that.';
+  }catch(e){
+    if(st)st.textContent='Could not save that. Try again.';
+    if(btn){btn.disabled=false;btn.style.background='';btn.style.color='';}
+  }
+}
 function todayStrLocal(){
   var t=new Date();
   return t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2);
@@ -3946,6 +4023,7 @@ async function saveWoreToday(){
     var thumb=null;try{thumb=await compressImage(_woreTodayPhoto,400);}catch(te){}
     var attached=attachMirrorToSuggestedEntry(date,thumb,summary);
     if(!attached)logWornToCalendar(date,occasion,summary,thumb);
+    renderTodayStrip();
     if(status){status.style.display='block';status.textContent='Saved to your calendar for '+date+' and archived. The rich description stays behind the photo — your archive stays pictures.';}
     btn.textContent='Saved ✓';
     _woreTodayPhoto=null;
@@ -4805,7 +4883,7 @@ function checkTravelReady(){
   var voiceCoversIt=extra.length>0;
   document.getElementById('travel-plan-btn').disabled=!(dest&&from&&to&&(tagsReady||voiceCoversIt));
 }
-document.addEventListener('DOMContentLoaded',function(){
+document.addEventListener('DOMContentLoaded',function(){renderTodayStrip();
   ['travel-destination','travel-date-from','travel-date-to','travel-extra'].forEach(function(id){var el=document.getElementById(id);if(el)el.addEventListener('input',checkTravelReady);});
   var today=new Date().toISOString().split('T')[0];var df=document.getElementById('travel-date-from');var dt=document.getElementById('travel-date-to');if(df)df.min=today;if(dt)dt.min=today;
 });
@@ -5455,7 +5533,7 @@ async function composePlanAhead(){
     var fbContext=(fbNotes.length?'\n\nHER FEEDBACK:\n'+fbNotes.slice(0,15).map(function(f){return '- '+(f.reason||f.piece_name);}).join('\n'):'')+redoSignalsSection(fbResp.data||[]);
     var piecesList=pieces.map(function(o){var parts=(o.description||'').split(' | ');return '[ID:'+o.id+'] '+(parts[1]?'['+parts[1].toUpperCase()+'] ':'')+parts[0];}).join('\n');
     var archiveInstr=planArchiveOnly?'ARCHIVE ONLY: Every piece MUST reference an [ID:xxx] from the wardrobe list.':'Prefer archive pieces with [ID:xxx]. Describe missing pieces vividly.';
-    var wornCtx=getWornTopsContext();
+    var wornCtx=getWornTopsContext()+getRecentWornCalendarContext();
     var eventsStr=planEvents.map(function(e,i){
       var d=new Date(e.date);var days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
       return 'Event '+(i+1)+': '+days[d.getDay()]+' '+d.getDate()+' '+months[d.getMonth()]+' | '+e.occasion+' | '+e.weather+(e.note?' | Note: '+e.note:'')+(e.anchorPiece?' | MUST START FROM THIS PIECE: "'+e.anchorPiece+'" — find the closest matching [ID:xxx] in her wardrobe below and use it, do not substitute a different piece':'');
