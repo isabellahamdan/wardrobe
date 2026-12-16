@@ -207,3 +207,48 @@ test('vercel.json: daily cron (Hobby-safe) + 60s function cap', () => {
   assert.deepEqual(cfg.crons, [{ path: '/api/redescribe', schedule: '0 3 * * *' }]);
   assert.equal(cfg.functions['api/redescribe.js'].maxDuration, 60);
 });
+
+test('status GET: passive count, read-only, no cron secret or AI key needed', async () => {
+  delete process.env.ANTHROPIC_API_KEY; // status must not depend on AI config
+  const rows = [vagueLook, vaguePiece, richLook];
+  const fetched = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    return { ok: true, status: 200, json: async () => rows };
+  };
+  const scheduled = [];
+  const prev = setWaitUntilForTests((promise) => { scheduled.push(promise); });
+  try {
+    const res = mockRes();
+    await handler({
+      method: 'GET', url: '/api/redescribe?status=1',
+      headers: { host: 'wardrobe.example.com', referer: 'https://wardrobe.example.com/', 'sec-fetch-site': 'same-origin' },
+    }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.remaining, 2);
+    assert.equal(res.body.alreadyDetailed, 1);
+    assert.equal(scheduled.length, 0); // nothing scheduled, no batch
+    assert.equal(fetched.length, 1); // one archive read only
+    assert.match(fetched[0], /\/rest\/v1\/outfits/);
+    assert.ok(!fetched.some((u) => u.includes('anthropic'))); // no AI spend
+  } finally {
+    setWaitUntilForTests(prev);
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('status GET: cross-origin rejected; plain GET still requires cron auth', async () => {
+  let res = mockRes();
+  await handler({
+    method: 'GET', url: '/api/redescribe?status=1',
+    headers: { host: 'wardrobe.example.com', origin: 'https://evil.example.com', 'sec-fetch-site': 'cross-site' },
+  }, res);
+  assert.equal(res.statusCode, 403);
+
+  // No status param: still the cron path, still refuses without the secret.
+  res = mockRes();
+  await handler({ method: 'GET', url: '/api/redescribe', headers: { host: 'wardrobe.example.com' } }, res);
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.code, 'cron_not_configured');
+});

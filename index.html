@@ -1262,7 +1262,7 @@ function switchTab(tab,btn){if(tab==='stylist')renderTodayStrip();
   ['stylist','wardrobe','inspiration','travel','calendar'].forEach(function(t){
     document.getElementById('tab-'+t).style.display=t===tab?'block':'none';
   });
-  if(tab==='wardrobe')loadGallery();
+  if(tab==='wardrobe'){loadGallery();refreshRedescribeStatus();}
   if(tab==='inspiration')loadInspiration();
   if(tab==='travel'){var t=new Date().toISOString().split('T')[0];var df=document.getElementById('travel-date-from');if(df&&!df.value)df.min=t;loadSavedTrips();}
   if(tab==='calendar')initCalendar();
@@ -3841,9 +3841,49 @@ function redescribeBackgroundSummaryText(data){
   if(!data.started||!data.remaining)return 'All caught up — every photo already has a rich description.';
   return 'Started — '+data.remaining+' photo'+(data.remaining===1?'':'s')+' to improve. You can leave now; it keeps going by itself.';
 }
+// Passive status (Isabella, 2026-12-16: "How can I know if it's done?"):
+// one quiet line by the Improve button, refreshed when she opens/returns
+// to Archive, comes back to the app, or shortly after tapping Improve.
+// Read-only status check - no AI spend; failure hides the line silently.
+var _redescribeStatusInFlight=false;
+var _redescribeStatusLastCheck=0;
+var _redescribeStatusGen=0;
+function redescribePassiveStatusText(data){
+  if(!data||typeof data.remaining!=='number')return '';
+  if(data.remaining<=0)return '\u2726 All caught up \u2713';
+  return '\u2726 '+data.remaining+' to improve';
+}
+async function refreshRedescribeStatus(opts){
+  opts=opts||{};
+  if(_redescribeStatusInFlight||_redescribeStarting)return;
+  var now=Date.now();
+  if(!opts.force&&now-_redescribeStatusLastCheck<15000)return;
+  _redescribeStatusInFlight=true;
+  _redescribeStatusLastCheck=now;
+  var gen=_redescribeStatusGen;
+  try{
+    var res=await fetchWithTimeout('/api/redescribe?status=1',{method:'GET'},15000);
+    var data=await res.json().catch(function(){return null;});
+    if(!res.ok||!data||data.error)throw new Error('status check failed');
+    // A tap on Improve in the meantime wins: don't overwrite its message.
+    if(gen===_redescribeStatusGen)setRedescribeUi(redescribePassiveStatusText(data));
+  }catch(e){
+    if(!opts.keepOnError&&gen===_redescribeStatusGen)setRedescribeUi('');
+  }finally{
+    _redescribeStatusInFlight=false;
+  }
+}
+if(typeof document!=='undefined'&&document.addEventListener){
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible')return;
+    var tab=document.getElementById('tab-wardrobe');
+    if(tab&&tab.style.display!=='none')refreshRedescribeStatus();
+  });
+}
 async function startRedescribeBackground(){
   if(_redescribeStarting)return;
   _redescribeStarting=true;
+  _redescribeStatusGen++;
   var btn=document.getElementById('redescribe-btn');
   if(btn){btn.disabled=true;btn.textContent='Starting\u2026';}
   setRedescribeUi('Starting\u2026');
@@ -3866,6 +3906,9 @@ async function startRedescribeBackground(){
     var text=redescribeBackgroundSummaryText(data);
     setRedescribeUi(text);
     try{localStorage.setItem('wb_redescribeLastRun',JSON.stringify({when:new Date().toLocaleString(),remaining:data.remaining||0,text:text}));}catch(e){}
+    // If she stays on the page, swap "Started..." for the live count
+    // once the first batches have landed; leaving needs nothing.
+    if(data.remaining)setTimeout(function(){refreshRedescribeStatus({force:true,keepOnError:true});},20000);
   }catch(e){
     setRedescribeUi('Could not start: '+((e&&e.message)||e)+' Tap Improve to try again.');
   }finally{

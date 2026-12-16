@@ -8,6 +8,9 @@
 //   "Authorization: Bearer <CRON_SECRET>" when that env var is set; without
 //   CRON_SECRET the GET path refuses to run, so nobody can trigger AI spend
 //   by visiting the URL.
+// - The app also GETs ?status=1 same-origin for the passive one-line
+//   "N to improve / All caught up" count in Archive. Read-only: one
+//   archive read, no AI call, no CRON_SECRET needed, nothing scheduled.
 // - The app's Improve button POSTs here same-origin (same guard as
 //   api/chat.js). The handler answers 202 immediately and does the batch
 //   AFTER the response via Vercel waitUntil, so Safari never waits on a
@@ -398,6 +401,12 @@ async function runBatchAndChain(req, depth, requestedLimit, candidates) {
   return summary;
 }
 
+function isStatusRequest(req) {
+  if (req.query && String(req.query.status || '') === '1') return true;
+  try {
+    return new URL(req.url || '', 'https://wardrobe.invalid').searchParams.get('status') === '1';
+  } catch { return false; }
+}
 function sendError(res, status, code, message) {
   res.status(status).json({ error: message, code });
 }
@@ -406,7 +415,28 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const depth = Math.max(0, parseInt(headerValue(req, 'x-redescribe-depth') || '0', 10) || 0);
 
-  if (req.method === 'GET') {
+  if (req.method === 'GET' && isStatusRequest(req)) {
+    // Passive status for the Archive one-liner. Same-origin only, and
+    // strictly read-only: it must never trigger AI spend or a batch, and
+    // it works before CRON_SECRET / the daily schedule are configured.
+    const secFetchSite = headerValue(req, 'sec-fetch-site');
+    if (secFetchSite && !['same-origin', 'same-site', 'none'].includes(secFetchSite)) {
+      return sendError(res, 403, 'cross_site_forbidden', 'Cross-site requests are not allowed.');
+    }
+    if (!isAllowedOrigin(req)) {
+      return sendError(res, 403, 'origin_forbidden', 'Requests are only accepted from the Wardrobe app itself.');
+    }
+    try {
+      const rows = await fetchRows();
+      const { candidates, skippedRich } = selectCandidates(rows);
+      return res.status(200).json({
+        remaining: candidates.length, alreadyDetailed: skippedRich,
+      });
+    } catch (e) {
+      return sendError(res, 502, 'status_failed',
+        String((e && e.message) || 'Status check failed.').slice(0, 200));
+    }
+  } else if (req.method === 'GET') {
     // Vercel Cron path.
     if (!process.env.CRON_SECRET) {
       return sendError(res, 401, 'cron_not_configured',
@@ -466,7 +496,7 @@ export default async function handler(req, res) {
 export const __test = {
   descriptionRichness, isRichDescription, selectCandidates,
   buildRedescribedDescription, parseAnalysisJsonText, runServerBatch,
-  isAuthorizedCron, isAuthorizedChain, chainToken, isAllowedOrigin,
+  isAuthorizedCron, isAuthorizedChain, chainToken, isAllowedOrigin, isStatusRequest,
   scheduleBackground, runBatchAndChain,
   setWaitUntilForTests(fn) { const prev = waitUntilImpl; waitUntilImpl = fn; return prev; },
   MAX_ITEMS_PER_BATCH, MAX_CHAIN_DEPTH,

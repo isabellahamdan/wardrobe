@@ -239,3 +239,25 @@ test('resilience wiring: timeouts, smaller payload, batch retry', () => {
   assert.match(html, /fetchWithTimeout\('\/api\/chat'/);
   assert.match(html, /withRedescribeRetry\(async function\(\)\{/);
 });
+
+test('passive Improve status: one line, refreshed on Archive return, silent on failure', () => {
+  // Text helper behaves: count while work remains, caught-up at zero.
+  const fnStart = html.indexOf('function redescribePassiveStatusText');
+  const fnEnd = html.indexOf('async function refreshRedescribeStatus');
+  assert.ok(fnStart >= 0 && fnEnd > fnStart);
+  const ctx2 = {};
+  vm.createContext(ctx2);
+  vm.runInContext(html.slice(fnStart, fnEnd), ctx2);
+  assert.equal(ctx2.redescribePassiveStatusText({ remaining: 248 }), '\u2726 248 to improve');
+  assert.equal(ctx2.redescribePassiveStatusText({ remaining: 0 }), '\u2726 All caught up \u2713');
+  assert.equal(ctx2.redescribePassiveStatusText(null), '');
+  // Read-only status endpoint, refreshed on Archive tab + app return + after tap.
+  assert.match(html, /fetchWithTimeout\('\/api\/redescribe\?status=1'/);
+  assert.match(html, /if\(tab==='wardrobe'\)\{loadGallery\(\);refreshRedescribeStatus\(\);\}/);
+  assert.match(html, /visibilitychange/);
+  assert.match(html, /refreshRedescribeStatus\(\{force:true,keepOnError:true\}\)/);
+  // Failure hides the line silently (no error text for a passive check).
+  assert.match(html, /if\(!opts\.keepOnError&&gen===_redescribeStatusGen\)setRedescribeUi\(''\)/);
+  // Still decluttered: status is the same single line, no card returns.
+  assert.doesNotMatch(html, /redescribe-box|redescribe-title|redescribe-sub/);
+});
