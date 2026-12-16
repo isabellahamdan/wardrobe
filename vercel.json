@@ -1,0 +1,1 @@
+{"crons":[{"path":"/api/redescribe","schedule":"0 3 * * *"}],"functions":{"api/redescribe.js":{"maxDuration":60}}}
