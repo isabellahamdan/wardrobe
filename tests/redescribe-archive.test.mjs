@@ -108,14 +108,14 @@ test('batch runner: cancel and repeated-error stop', async () => {
   assert.equal(stopped.stopReason, 'repeated-errors');
 });
 
-test('UI wiring: button, pause/cancel, confirm count, update payload, gallery stays visual', () => {
-  assert.match(html, /id="redescribe-btn" onclick="startRedescribe\(\)">Improve descriptions</);
-  assert.match(html, /onclick="toggleRedescribePause\(\)">Pause</);
-  assert.match(html, /onclick="cancelRedescribe\(\)">Cancel</);
-  assert.match(html, /confirm\('Improve '\+sel\.candidates\.length\+' descriptions behind the scenes\?/);
-  assert.match(html, /sb\.from\('outfits'\)\.update\(\{description:newDesc\}\)\.eq\('id',row\.id\)/);
-  assert.match(html, /wb_redescribedIds/);
-  assert.match(html, /Your gallery stays pictures only/);
+test('UI wiring: background button, no babysitting, gallery stays visual', () => {
+  assert.match(html, /id="redescribe-btn" onclick="startRedescribeBackground\(\)">Improve in background</);
+  assert.match(html, /runs in the background on the server/);
+  assert.match(html, /you don't need to keep this page open/);
+  assert.match(html, /fetch\('\/api\/redescribe'/);
+  assert.match(html, /wb_redescribeLastRun/);
+  assert.doesNotMatch(html, /toggleRedescribePause|cancelRedescribe|wb_redescribedIds/);
+  assert.match(html, /Your archive stays pictures/);
   // Gallery cards: pictures + piece name overlay only, no description text block
   const gallery = html.slice(html.indexOf('async function loadGallery()'), html.indexOf('async function deleteItem'));
   assert.doesNotMatch(gallery, /redescribe|rich_v|style_notes/);
@@ -171,7 +171,7 @@ test('regression wiring: strict analysis token budget, retry, decode error', () 
   assert.match(html, /stop_reason==='max_tokens'/);
   assert.match(html, /parseAnalysisJsonText\(raw\)/);
   assert.match(html, /img\.onerror=function\(\)\{reject\(new Error\('Photo could not be decoded'\)\)/);
-  assert.match(html, /normalizeStoredImageSrc\(img&&\(img\.image_data\|\|img\.image_url\)\)/);
+  // Stored-image shapes are now normalised server-side in api/redescribe.js
 });
 
 test('resilience: transient Load failed retries with backoff then succeeds', async () => {
@@ -232,9 +232,9 @@ test('resilience: stops only after 10 consecutive or fatal error', async () => {
 test('resilience wiring: timeouts, smaller payload, batch retry', () => {
   assert.match(html, /REDESCRIBE_MAX_CONSECUTIVE_ERRORS = 10/);
   assert.match(html, /REDESCRIBE_RETRY_DELAYS = \[2000,5000\]/);
-  assert.match(html, /fetchWithTimeout\(norm\.src,\{\},30000\)/);
-  assert.match(html, /compressImage\(norm\.src,640\)/);
+  // Photo download/analysis moved server-side (api/redescribe.js); the
+  // client retry helper still guards batch cataloguing analysis.
+  assert.doesNotMatch(html, /redescribeImageDataUrl/);
   assert.match(html, /fetchWithTimeout\('\/api\/chat'/);
   assert.match(html, /withRedescribeRetry\(async function\(\)\{/);
-  assert.match(html, /Connection hiccup \(Load failed\) — retrying this photo/);
 });
