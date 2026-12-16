@@ -108,14 +108,15 @@ test('batch runner: cancel and repeated-error stop', async () => {
   assert.equal(stopped.stopReason, 'repeated-errors');
 });
 
-test('UI wiring: background button, no babysitting, gallery stays visual', () => {
-  assert.match(html, /id="redescribe-btn" onclick="startRedescribeBackground\(\)">Improve in background</);
-  assert.match(html, /runs in the background on the server/);
-  assert.match(html, /you don't need to keep this page open/);
-  assert.match(html, /fetch\('\/api\/redescribe'/);
+test('UI wiring: one compact Improve button, no big card, gallery stays visual', () => {
+  assert.match(html, /id="redescribe-btn" onclick="startRedescribeBackground\(\)"[^>]*>&#10022; Improve</);
+  // Isabella 2026-12-16: just a button, remove the huge text/card.
+  assert.doesNotMatch(html, /redescribe-box|redescribe-title|redescribe-sub|Improve descriptions|Improve in background|Behind the scenes only: the AI re-reads/);
+  assert.match(html, /fetchWithTimeout\('\/api\/redescribe'/);
+  assert.match(html, /attempt<2/); // one automatic retry of the short start request
+  assert.match(html, /You can leave now; it keeps going by itself/);
   assert.match(html, /wb_redescribeLastRun/);
   assert.doesNotMatch(html, /toggleRedescribePause|cancelRedescribe|wb_redescribedIds/);
-  assert.match(html, /Your archive stays pictures/);
   // Gallery cards: pictures + piece name overlay only, no description text block
   const gallery = html.slice(html.indexOf('async function loadGallery()'), html.indexOf('async function deleteItem'));
   assert.doesNotMatch(gallery, /redescribe|rich_v|style_notes/);

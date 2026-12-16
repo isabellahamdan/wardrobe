@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import handler, { __test } from '../api/redescribe.js';
 
 const { selectCandidates, runServerBatch, isAuthorizedCron, isAuthorizedChain,
-        chainToken, MAX_ITEMS_PER_BATCH } = __test;
+        chainToken, setWaitUntilForTests, MAX_ITEMS_PER_BATCH } = __test;
 
 const richLook = { id: 'l1', photo_type: 'Full Outfit', description: JSON.stringify({
   description: 'Black fitted knit tucked into burgundy wide-leg trousers with loafers',
@@ -110,15 +110,16 @@ test('manual POST guard: cross-origin rejected before any work', async () => {
   assert.equal(res.statusCode, 403);
 });
 
-test('handler end-to-end (mocked fetch): improves, updates, chains while progress', async () => {
+test('handler: immediate 202, batch runs in waitUntil after the response', async () => {
   const rows = [
     { id: 'l2', photo_type: 'Full Outfit', description: 'Nice outfit', image_url: 'https://img.example.com/l2.jpg' },
     richLook,
   ];
-  const calls = [];
+  let releaseAnalysis;
+  const analysisGate = new Promise((r) => { releaseAnalysis = r; });
+  let patched = false;
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url: String(url), method: options.method || 'GET', headers: options.headers || {} });
     if (String(url).includes('/rest/v1/outfits?select=id,photo_type')) {
       return { ok: true, status: 200, json: async () => rows };
     }
@@ -127,6 +128,7 @@ test('handler end-to-end (mocked fetch): improves, updates, chains while progres
                arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
     }
     if (String(url).includes('api.anthropic.com')) {
+      await analysisGate; // slow AI: response must not wait for this
       return { ok: true, status: 200, json: async () => ({ content: [{ text: JSON.stringify({
         description: 'Red floral midi dress with black sandals',
         pieces: [{ category: 'Dress', description: 'red floral satin midi dress' }],
@@ -135,12 +137,45 @@ test('handler end-to-end (mocked fetch): improves, updates, chains while progres
     }
     if (String(url).includes('/rest/v1/outfits?id=eq.l2')) {
       assert.equal(options.method, 'PATCH');
-      const body = JSON.parse(options.body);
-      assert.equal(JSON.parse(body.description).rich_v, 1);
+      assert.equal(JSON.parse(JSON.parse(options.body).description).rich_v, 1);
+      patched = true;
       return { ok: true, status: 200, json: async () => [{ id: 'l2' }] };
     }
     throw new Error('unexpected fetch ' + url);
   };
+  const scheduled = [];
+  const prev = setWaitUntilForTests((promise) => { scheduled.push(promise); });
+  try {
+    const res = mockRes();
+    await handler({
+      method: 'POST',
+      headers: { host: 'wardrobe.example.com', origin: 'https://wardrobe.example.com', 'sec-fetch-site': 'same-origin' },
+      body: {},
+    }, res);
+    // Answered immediately, before the (still gated) analysis finished.
+    assert.equal(res.statusCode, 202);
+    assert.equal(res.body.started, true);
+    assert.equal(res.body.remaining, 1);
+    assert.equal(res.body.alreadyDetailed, 1);
+    assert.equal(scheduled.length, 1);
+    assert.equal(patched, false);
+    releaseAnalysis();
+    const summary = await scheduled[0];
+    assert.equal(summary.improved, 1);
+    assert.equal(summary.remaining, 0);
+    assert.equal(summary.chained, false); // nothing left, no chain
+    assert.equal(patched, true);
+  } finally {
+    setWaitUntilForTests(prev);
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('handler: nothing to do answers 200 without scheduling work', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => [richLook] });
+  const scheduled = [];
+  const prev = setWaitUntilForTests((promise) => { scheduled.push(promise); });
   try {
     const res = mockRes();
     await handler({
@@ -149,13 +184,22 @@ test('handler end-to-end (mocked fetch): improves, updates, chains while progres
       body: {},
     }, res);
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.improved, 1);
+    assert.equal(res.body.started, false);
     assert.equal(res.body.remaining, 0);
-    assert.equal(res.body.alreadyDetailed, 1);
-    assert.equal(res.body.chained, false); // nothing left, no chain
+    assert.equal(scheduled.length, 0);
   } finally {
+    setWaitUntilForTests(prev);
     globalThis.fetch = realFetch;
   }
+});
+
+test('package.json: @vercel/functions dependency for waitUntil', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.dependencies['@vercel/functions']);
+  const src = fs.readFileSync(new URL('../api/redescribe.js', import.meta.url), 'utf8');
+  assert.match(src, /import \{ waitUntil \} from '@vercel\/functions'/);
+  assert.match(src, /scheduleBackground\(runBatchAndChain/);
+  assert.match(src, /res\.status\(202\)/);
 });
 
 test('vercel.json: daily cron (Hobby-safe) + 60s function cap', () => {

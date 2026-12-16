@@ -8,8 +8,11 @@
 //   "Authorization: Bearer <CRON_SECRET>" when that env var is set; without
 //   CRON_SECRET the GET path refuses to run, so nobody can trigger AI spend
 //   by visiting the URL.
-// - The app's "Improve in background" button POSTs here same-origin (same
-//   guard as api/chat.js). One tap starts a server batch; she can leave.
+// - The app's Improve button POSTs here same-origin (same guard as
+//   api/chat.js). The handler answers 202 immediately and does the batch
+//   AFTER the response via Vercel waitUntil, so Safari never waits on a
+//   long fetch (the previous version held the POST open for the whole
+//   ~45s batch; Isabella's phone killed it with "Load failed").
 // - Each invocation processes a small bounded batch (Hobby function cap),
 //   then, if photos remain and this batch made progress, triggers the next
 //   invocation itself with a short-lived internal token (HMAC keyed by the
@@ -27,6 +30,7 @@
 // tightens RLS. ANTHROPIC_API_KEY is already configured for api/chat.js.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { waitUntil } from '@vercel/functions';
 
 const MODEL = 'claude-sonnet-5-5';
 const RICH_VERSION = 1;
@@ -229,6 +233,7 @@ function supabaseConfig() {
 async function supabaseFetch(path, options) {
   const { url, key } = supabaseConfig();
   const res = await fetch(url + path, {
+    signal: AbortSignal.timeout(15_000),
     ...options,
     headers: {
       apikey: key,
@@ -347,9 +352,9 @@ async function triggerNextBatch(req, depth) {
   if (!host) return false;
   const proto = headerValue(req, 'x-forwarded-proto') || 'https';
   try {
-    // Fire and give the next invocation a moment to start; its own chain
-    // keeps going from there. A client-side abort here must not fail us.
-    await fetch(proto + '://' + host + '/api/redescribe', {
+    // The next invocation also answers 202 immediately (its batch runs in
+    // waitUntil), so this fetch resolves as soon as it has started.
+    const res = await fetch(proto + '://' + host + '/api/redescribe', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -357,10 +362,40 @@ async function triggerNextBatch(req, depth) {
         'x-redescribe-depth': String(depth + 1),
       },
       body: JSON.stringify({ chain: true }),
-      signal: AbortSignal.timeout(3_000),
+      signal: AbortSignal.timeout(10_000),
     });
-  } catch { /* next batch may still be running; cron/tap resumes regardless */ }
-  return true;
+    return res.ok;
+  } catch { return false; /* cron/tap resumes regardless */ }
+}
+
+// ---------- immediate 202 + waitUntil background work ----------
+let waitUntilImpl = waitUntil;
+function scheduleBackground(promise) {
+  // waitUntil takes a Promise and keeps the invocation alive after the
+  // response is sent (still bounded by maxDuration, hence bounded batches
+  // + chaining). Errors are logged, never surfaced to a departed client;
+  // resume-by-richness makes any interruption safe.
+  const guarded = Promise.resolve(promise).catch((e) => {
+    console.error('redescribe background batch failed:', (e && e.message) || e);
+  });
+  waitUntilImpl(guarded);
+  return guarded;
+}
+async function runBatchAndChain(req, depth, requestedLimit, candidates) {
+  const summary = await runServerBatch({
+    candidates,
+    processItem: processRow,
+    maxItems: requestedLimit,
+  });
+  summary.depth = depth;
+  // Keep going by itself while progress is being made. A batch with no
+  // improvement stops the chain so a permanently failing photo cannot
+  // loop AI spend; the daily cron (or next tap) retries it later.
+  summary.chained = false;
+  if (summary.remaining > 0 && summary.improved > 0 && depth < MAX_CHAIN_DEPTH) {
+    summary.chained = await triggerNextBatch(req, depth);
+  }
+  return summary;
 }
 
 function sendError(res, status, code, message) {
@@ -405,33 +440,34 @@ export default async function handler(req, res) {
     requestedLimit = req.body.limit;
   }
 
+  let candidates;
+  let skippedRich;
   try {
+    // One quick archive read so the reply can say how many are left; the
+    // slow per-photo work happens after the response, never in it.
     const rows = await fetchRows();
-    const { candidates, skippedRich } = selectCandidates(rows);
-    const summary = await runServerBatch({
-      candidates,
-      processItem: processRow,
-      maxItems: requestedLimit,
-    });
-    summary.alreadyDetailed = skippedRich;
-    summary.depth = depth;
-    // Keep going by itself while progress is being made. A batch with no
-    // improvement stops the chain so a permanently failing photo cannot
-    // loop AI spend; the daily cron (or next tap) retries it later.
-    summary.chained = false;
-    if (summary.remaining > 0 && summary.improved > 0 && depth < MAX_CHAIN_DEPTH) {
-      summary.chained = await triggerNextBatch(req, depth);
-    }
-    return res.status(200).json(summary);
+    ({ candidates, skippedRich } = selectCandidates(rows));
   } catch (e) {
     return sendError(res, 502, 'redescribe_failed',
       String((e && e.message) || 'Background re-description failed.').slice(0, 200));
   }
+  if (candidates.length === 0) {
+    return res.status(200).json({
+      started: false, remaining: 0, alreadyDetailed: skippedRich, depth,
+    });
+  }
+  scheduleBackground(runBatchAndChain(req, depth, requestedLimit, candidates));
+  return res.status(202).json({
+    started: true, remaining: candidates.length,
+    alreadyDetailed: skippedRich, depth,
+  });
 }
 
 export const __test = {
   descriptionRichness, isRichDescription, selectCandidates,
   buildRedescribedDescription, parseAnalysisJsonText, runServerBatch,
   isAuthorizedCron, isAuthorizedChain, chainToken, isAllowedOrigin,
+  scheduleBackground, runBatchAndChain,
+  setWaitUntilForTests(fn) { const prev = waitUntilImpl; waitUntilImpl = fn; return prev; },
   MAX_ITEMS_PER_BATCH, MAX_CHAIN_DEPTH,
 };

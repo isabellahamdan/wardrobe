@@ -408,10 +408,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .plan-event-date-label{color:var(--burgundy)}
 .plan-event-occasion{font-family:var(--serif);font-size:21px;font-weight:600}
 .worn-date-box{border:1px solid #EAD9DE;border-radius:var(--radius);background:#FBF4F6;padding:18px;margin-bottom:20px}
-.redescribe-box{border:1px solid #EAD9DE;border-radius:var(--radius);background:#FBF4F6;padding:16px 18px;margin-bottom:18px}
-.redescribe-title{font-family:'Cormorant Garamond',Georgia,serif;font-size:21px;font-weight:700;color:var(--ink)}
-.redescribe-sub{font-size:14px;color:var(--text-dim);font-style:italic;line-height:1.5;margin:4px 0 12px}
-.redescribe-status{font-size:14px;color:var(--text-mid);font-style:italic;line-height:1.5;display:none}
+.redescribe-status{font-size:13px;color:var(--text-mid);font-style:italic;line-height:1.45;display:none;margin:-4px 2px 14px}
 .today-strip{border:1px solid #EAD9DE;border-radius:var(--radius);background:#fff;padding:14px 16px;margin-bottom:16px}
 .today-strip-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
 .today-strip-title{font-family:'Cormorant Garamond',Georgia,serif;font-size:21px;font-weight:700;color:var(--ink)}
@@ -762,7 +759,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
         <button class="subnav-btn" id="btn-batch" onclick="switchWardrobe('batch')" style="border-left:2px solid #6B2D3E;color:#6B2D3E">&#10010; Batch</button>
         <button class="subnav-btn" id="btn-stats" onclick="switchWardrobe('stats')">Stats</button>
         <button class="subnav-btn" id="btn-buy" onclick="switchWardrobe('buy')">Buy?</button>
+        <button class="subnav-btn" id="redescribe-btn" onclick="startRedescribeBackground()" title="Improve photo descriptions in the background" style="color:#6B2D3E">&#10022; Improve</button>
       </div>
+      <div class="redescribe-status" id="redescribe-status"></div>
       <div id="wardrobe-batch" style="display:none">
         <input type="file" id="batch-file-input" accept="image/*" multiple style="display:none" onchange="handleBatchFiles(this.files)">
         <div id="batch-feedback" style="display:none" class="feedback-msg"></div>
@@ -823,12 +822,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
         <div id="buy-check-result" style="margin-top:16px"></div></div>
       </div>
       <div id="wardrobe-gallery">
-        <div class="redescribe-box" id="redescribe-box">
-          <div class="redescribe-title">Improve descriptions</div>
-          <div class="redescribe-sub">Behind the scenes only: the AI re-reads older photos and stores richer notes for styling accuracy. Your archive stays pictures — no text is added to the gallery. This runs in the background on the server, and by itself once a day — tap once and leave, you don't need to keep this page open.</div>
-          <button class="btn-primary" id="redescribe-btn" onclick="startRedescribeBackground()">Improve in background</button>
-          <div class="redescribe-status" id="redescribe-status"></div>
-        </div>
         <div class="section-label" style="margin-bottom:8px">Colour &amp; season</div>
         <div class="visual-filters" id="visual-filters"></div>
         <div id="looks-filters" style="margin-bottom:16px">
@@ -3825,10 +3818,10 @@ function redescribeSummaryText(summary,skippedRich){
   if(skippedRich)parts.push(skippedRich+' already detailed');
   var text=parts.join(', ')+'.';
   if(summary.failed&&summary.lastError)text+=' Last error: '+summary.lastError+'.';
-  if(summary.stopReason==='repeated-errors')text+=' Stopped after many failures in a row — check connection/API and tap Improve descriptions to resume.';
+  if(summary.stopReason==='repeated-errors')text+=' Stopped after many failures in a row — check connection/API and tap Improve to resume.';
   else if(summary.stopReason==='fatal-error')text+=' Stopped: this looks like a sign-in/configuration problem, not a photo problem.';
-  else if(summary.failed&&summary.processed>=summary.total)text+=' Continued past the failures — tap Improve descriptions again to retry just those.';
-  else if(summary.cancelled)text+=' Cancelled — tap Improve descriptions to resume where it left off.';
+  else if(summary.failed&&summary.processed>=summary.total)text+=' Continued past the failures — tap Improve again to retry just those.';
+  else if(summary.cancelled)text+=' Cancelled — tap Improve to resume where it left off.';
   else if(summary.processed>=summary.total)text+=' All caught up.';
   return text;
 }
@@ -3843,44 +3836,41 @@ function setRedescribeUi(statusText){
   var status=document.getElementById('redescribe-status');
   if(status){status.style.display=statusText?'block':'none';status.textContent=statusText||'';}
 }
-function redescribeBackgroundSummaryText(summary){
-  if(!summary)return '';
-  var parts=[summary.improved+' improved in this batch'];
-  if(summary.failed)parts.push(summary.failed+' failed (retried automatically later)');
-  if(summary.alreadyDetailed)parts.push(summary.alreadyDetailed+' already detailed');
-  var text=parts.join(', ')+'.';
-  if(summary.lastError&&summary.failed)text+=' Last error: '+summary.lastError+'.';
-  if(summary.remaining>0)text+=' '+summary.remaining+' still to go — it keeps going in the background by itself, and again every day. You can leave this page.';
-  else text+=' All caught up.';
-  return text;
-}
-function showRedescribeLastRun(){
-  var status=document.getElementById('redescribe-status');
-  if(status&&status.textContent)return;
-  try{
-    var last=JSON.parse(localStorage.getItem('wb_redescribeLastRun')||'null');
-    if(last&&last.text)setRedescribeUi('Last background run ('+last.when+'): '+last.text);
-  }catch(e){}
+function redescribeBackgroundSummaryText(data){
+  if(!data)return '';
+  if(!data.started||!data.remaining)return 'All caught up — every photo already has a rich description.';
+  return 'Started — '+data.remaining+' photo'+(data.remaining===1?'':'s')+' to improve. You can leave now; it keeps going by itself.';
 }
 async function startRedescribeBackground(){
   if(_redescribeStarting)return;
   _redescribeStarting=true;
   var btn=document.getElementById('redescribe-btn');
-  if(btn){btn.disabled=true;btn.textContent='Starting background run...';}
-  setRedescribeUi('Started on the server — you can leave this page now. It improves photos in small batches by itself.');
+  if(btn){btn.disabled=true;btn.textContent='Starting\u2026';}
+  setRedescribeUi('Starting\u2026');
   try{
-    var res=await fetch('/api/redescribe',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-    var data=await res.json().catch(function(){return null;});
-    if(!res.ok||!data||data.error)throw new Error((data&&(data.error&&data.error.message||data.error))||('Background run failed ('+res.status+')'));
+    var data=null,lastErr=null;
+    for(var attempt=0;attempt<2;attempt++){
+      try{
+        // The server answers immediately (202) and works after the
+        // response, so this fetch is short; retry once if it hiccups.
+        var res=await fetchWithTimeout('/api/redescribe',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'},15000);
+        data=await res.json().catch(function(){return null;});
+        if(!res.ok||!data||data.error)throw new Error((data&&(data.error&&data.error.message||data.error))||('Background run failed ('+res.status+')'));
+        lastErr=null;break;
+      }catch(e){
+        lastErr=e;
+        if(attempt===0)await new Promise(function(r){setTimeout(r,1500);});
+      }
+    }
+    if(lastErr)throw lastErr;
     var text=redescribeBackgroundSummaryText(data);
     setRedescribeUi(text);
-    try{localStorage.setItem('wb_redescribeLastRun',JSON.stringify({when:new Date().toLocaleString(),text:text}));}catch(e){}
-    loadGallery();
+    try{localStorage.setItem('wb_redescribeLastRun',JSON.stringify({when:new Date().toLocaleString(),remaining:data.remaining||0,text:text}));}catch(e){}
   }catch(e){
-    setRedescribeUi('Could not start the background run: '+((e&&e.message)||e)+' Tap Improve in background to try again.');
+    setRedescribeUi('Could not start: '+((e&&e.message)||e)+' Tap Improve to try again.');
   }finally{
     _redescribeStarting=false;
-    if(btn){btn.disabled=false;btn.textContent='Improve in background';}
+    if(btn){btn.disabled=false;btn.textContent='\u2726 Improve';}
   }
 }
 async function fetchWithTimeout(url,options,timeoutMs){
@@ -4547,7 +4537,6 @@ function filterBy(type,val,btn){
   btn.classList.add('active');loadGallery();
 }
 async function loadGallery(){
-  showRedescribeLastRun();
   renderVisualFilters();
   document.getElementById('gallery-loading').style.display='block';
   document.getElementById('gallery-grid').style.display='none';
