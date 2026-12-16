@@ -136,3 +136,39 @@ test('upload paths all get rich analysis automatically', () => {
   // Worn context prefers rich descriptions
   assert.match(html, /descriptionRichness\(b\)/);
 });
+
+test('regression: stored image shapes normalize (URL, data URL, raw base64)', () => {
+  const { normalizeStoredImageSrc } = ctx;
+  assert.equal(normalizeStoredImageSrc('https://x.supabase.co/storage/v1/object/public/wardrobe/a.jpg').kind, 'url');
+  assert.equal(normalizeStoredImageSrc('data:image/jpeg;base64,AAAA').kind, 'data-url');
+  const raw = normalizeStoredImageSrc('A'.repeat(400));
+  assert.equal(raw.kind, 'data-url');
+  assert.match(raw.src, /^data:image\/jpeg;base64,A+$/);
+  assert.equal(normalizeStoredImageSrc(''), null);
+  assert.equal(normalizeStoredImageSrc(null), null);
+  assert.equal(normalizeStoredImageSrc('not a photo').kind, 'unknown');
+});
+
+test('regression: analysis JSON parse tolerates fences/preamble, rejects truncation', () => {
+  const { parseAnalysisJsonText } = ctx;
+  assert.equal(parseAnalysisJsonText('```json\n{"a":1}\n```').a, 1);
+  assert.equal(parseAnalysisJsonText('Here you go: {"a":2} hope that helps').a, 2);
+  assert.throws(() => parseAnalysisJsonText('{"description":"cut off mid'));
+  assert.throws(() => parseAnalysisJsonText('no json here'), /not JSON/);
+});
+
+test('regression: summary shows last error detail on phone', async () => {
+  const summary = await runRedescribeBatch([{ id: 'a' }, { id: 'b' }, { id: 'c' }], {
+    processItem: async () => { throw new Error('Analysis reply was cut off (too long)'); },
+  });
+  assert.match(redescribeSummaryText(summary, 0), /Last error: Analysis reply was cut off/);
+});
+
+test('regression wiring: strict analysis token budget, retry, decode error', () => {
+  assert.match(html, /max_tokens:compact\?2200:1600/);
+  assert.doesNotMatch(html, /richAnalysisSystem\(isPiece\),messages:\[\{role:'user',content:\[\{type:'image'/);
+  assert.match(html, /stop_reason==='max_tokens'/);
+  assert.match(html, /parseAnalysisJsonText\(raw\)/);
+  assert.match(html, /img\.onerror=function\(\)\{reject\(new Error\('Photo could not be decoded'\)\)/);
+  assert.match(html, /normalizeStoredImageSrc\(img&&\(img\.image_data\|\|img\.image_url\)\)/);
+});

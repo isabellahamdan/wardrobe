@@ -3738,12 +3738,37 @@ function buildRedescribedDescription(row,parsed){
     style_notes:String(parsed.style_notes||''),rich_v:REDESCRIBE_RICH_VERSION};
   return JSON.stringify(out);
 }
+
+// Stored photos come in three shapes: Supabase Storage public URL,
+// data URL (image_data fallback), or older raw base64 without prefix.
+// Classify before use - fetch() on raw base64 would 404 as a relative URL.
+function normalizeStoredImageSrc(src){
+  var v=String(src||'').trim();
+  if(!v)return null;
+  if(v.indexOf('data:')===0)return {kind:'data-url',src:v};
+  if(/^https?:\/\//i.test(v))return {kind:'url',src:v};
+  if(v.length>200&&/^[A-Za-z0-9+/=\s]+$/.test(v))return {kind:'data-url',src:'data:image/jpeg;base64,'+v.replace(/\s+/g,'')};
+  return {kind:'unknown',src:v};
+}
+// Analysis replies may arrive fenced or with preamble; extract the JSON
+// object. Truncated replies (token cap) still throw - caller retries bigger.
+function parseAnalysisJsonText(raw){
+  var text=String(raw||'').replace(/```json|```/g,'').trim();
+  try{return JSON.parse(text);}catch(e){}
+  var a=text.indexOf('{'),b=text.lastIndexOf('}');
+  if(a>=0&&b>a)return JSON.parse(text.slice(a,b+1));
+  throw new Error('Analysis reply was not JSON');
+}
+function redescribeErrorDetail(e){
+  var m=String((e&&e.message)||e||'unknown error').replace(/\s+/g,' ').trim();
+  return m.length>140?m.slice(0,137)+'...':m;
+}
 // Sequential runner: one photo at a time (cost/rate guard), a failure never
 // stops the batch, but repeated API errors stop it with a visible summary.
 async function runRedescribeBatch(candidates,opts){
   opts=opts||{};
   var summary={total:(candidates||[]).length,processed:0,done:0,failed:0,skippedNoImage:0,
-    stopped:false,stopReason:'',cancelled:false};
+    stopped:false,stopReason:'',cancelled:false,lastError:''};
   var consecutive=0;
   for(var i=0;i<(candidates||[]).length;i++){
     if(opts.shouldCancel&&opts.shouldCancel()){summary.cancelled=true;summary.stopped=true;summary.stopReason='cancelled';break;}
@@ -3756,7 +3781,7 @@ async function runRedescribeBatch(candidates,opts){
       else{summary.done++;}
       consecutive=0;
     }catch(e){
-      summary.failed++;consecutive++;
+      summary.failed++;consecutive++;summary.lastError=redescribeErrorDetail(e);
       if(opts.onError)opts.onError(row,e);
       if(consecutive>=(opts.maxConsecutiveErrors||REDESCRIBE_MAX_CONSECUTIVE_ERRORS)){
         summary.processed++;summary.stopped=true;summary.stopReason='repeated-errors';
@@ -3775,6 +3800,7 @@ function redescribeSummaryText(summary,skippedRich){
   if(summary.failed)parts.push(summary.failed+' failed (will retry next run)');
   if(skippedRich)parts.push(skippedRich+' already detailed');
   var text=parts.join(', ')+'.';
+  if(summary.failed&&summary.lastError)text+=' Last error: '+summary.lastError+'.';
   if(summary.stopReason==='repeated-errors')text+=' Stopped after repeated errors — check connection/API and tap Improve descriptions to resume.';
   else if(summary.cancelled)text+=' Cancelled — tap Improve descriptions to resume where it left off.';
   else if(summary.processed>=summary.total)text+=' All caught up.';
@@ -3809,13 +3835,17 @@ function toggleRedescribePause(){
 function cancelRedescribe(){_redescribeCancelled=true;_redescribePaused=false;}
 async function redescribeImageDataUrl(row){
   var ir=await imgRows([row.id]);
+  if(ir.error)throw new Error('Photo lookup failed: '+(ir.error.message||ir.error));
   var img=ir.data&&ir.data[0];
-  var src=img&&(img.image_data||img.image_url);
-  if(!src)return null;
-  if(src.indexOf('data:')===0)return compressImage(src,800);
-  var resp=await fetch(src);
+  var norm=normalizeStoredImageSrc(img&&(img.image_data||img.image_url));
+  if(!norm)return null;
+  if(norm.kind==='data-url')return compressImage(norm.src,800);
+  if(norm.kind!=='url')throw new Error('Stored photo format not recognised');
+  var resp;
+  try{resp=await fetch(norm.src);}catch(fe){throw new Error('Photo download blocked (network/CORS)');}
   if(!resp.ok)throw new Error('Photo download failed ('+resp.status+')');
   var blob=await resp.blob();
+  if(blob.type&&blob.type.indexOf('image/')!==0)throw new Error('Stored photo is not an image ('+blob.type+')');
   var dataUrl=await new Promise(function(resolve,reject){
     var reader=new FileReader();reader.onload=function(){resolve(reader.result);};reader.onerror=reject;reader.readAsDataURL(blob);
   });
@@ -3904,7 +3934,7 @@ async function insertWithPhoto(table,row,dataUrl,folder){
 }
 async function compressImage(dataUrl,maxWidth){
   if(!maxWidth)maxWidth=800;
-  return new Promise(function(resolve){var img=new Image();img.onload=function(){var canvas=document.createElement('canvas');var scale=Math.min(1,maxWidth/img.width);canvas.width=img.width*scale;canvas.height=img.height*scale;canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/jpeg',0.65));};img.src=dataUrl;});
+  return new Promise(function(resolve,reject){var img=new Image();img.onload=function(){var canvas=document.createElement('canvas');var scale=Math.min(1,maxWidth/img.width);canvas.width=img.width*scale;canvas.height=img.height*scale;canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/jpeg',0.65));};img.onerror=function(){reject(new Error('Photo could not be decoded'));};img.src=dataUrl;});
 }
 function richAnalysisSystem(isPiece){
   return isPiece
@@ -3917,14 +3947,24 @@ function richAnalysisSystem(isPiece){
 }
 async function analyzePhotoStrict(imageData,isPiece,pieceName,categoryTag){
   var b64=imageData.startsWith('data:')?imageData.split(',')[1]:imageData;
+  if(!b64)throw new Error('Photo data is empty');
   var userMsg=isPiece?('Analyze this item.'+(pieceName?' Name: '+pieceName:'')+(categoryTag?' Category: '+categoryTag:'')):'Analyze this worn outfit photo piece by piece.';
-  var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:700,system:richAnalysisSystem(isPiece),messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:userMsg}]}]})});
-  var data=await res.json().catch(function(){return null;});
-  if(!res.ok||!data||data.error||!data.content)throw new Error((data&&(data.error&&data.error.message||data.error))||('Analysis failed ('+res.status+')'));
-  var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
-  var parsed=JSON.parse(raw);
-  if(!parsed||typeof parsed!=='object')throw new Error('Analysis returned no description');
-  return parsed;
+  var lastErr=null;
+  for(var attempt=0;attempt<2;attempt++){
+    var compact=attempt>0;
+    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:compact?2200:1600,system:richAnalysisSystem(isPiece)+(compact?' Keep every description short so the JSON completes.':''),messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:userMsg}]}]})});
+    var data=await res.json().catch(function(){return null;});
+    if(!res.ok||!data||data.error||!data.content)throw new Error((data&&(data.error&&data.error.message||data.error))||('Analysis failed ('+res.status+')'));
+    var raw=data.content.map(function(i){return i.text||'';}).join('');
+    try{
+      var parsed=parseAnalysisJsonText(raw);
+      if(!parsed||typeof parsed!=='object')throw new Error('Analysis returned no description');
+      return parsed;
+    }catch(pe){
+      lastErr=new Error(data.stop_reason==='max_tokens'?'Analysis reply was cut off (too long)':'Analysis reply could not be read as JSON');
+    }
+  }
+  throw lastErr||new Error('Analysis failed');
 }
 async function analyzePhoto(imageData,isPiece,pieceName,categoryTag){
   try{
@@ -4366,7 +4406,7 @@ async function analyzeBatchItem(item,callback){
       +'MATERIAL RULES: linen/cotton/light = Warm. Medium fabrics = Warm+Mild. Wool/thick knit = Cold/Rain+Winter. Heavy coat = Winter.\n'
       +'OCCASION RULES: Trousers/blouses/blazers = Work+Day+Night Out. Jeans/casual = Day. Party dress = Night Out+Event. Accessories/Bags/Jewellery = skip occasions and weathers entirely, just categorize.\n'
       +'Always include color, material, AND silhouette/cut in the name (e.g. wide-leg, cropped, midi, fitted, oversized).';
-    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:400,system:sysPrompt,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Analyze this clothing item.'}]}]})});
+    var res=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:1200,system:sysPrompt,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:b64}},{type:'text',text:'Analyze this clothing item.'}]}]})});
     var data=await res.json();
     var raw=data.content.map(function(i){return i.text||'';}).join('').replace(/```json|```/g,'').trim();
     var parsed=JSON.parse(raw);
